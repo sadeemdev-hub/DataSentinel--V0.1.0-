@@ -23,7 +23,7 @@ import { ReportsView } from './components/views/ReportsView';
 import { ReviewView } from './components/views/ReviewView';
 import { BUNDLED_DATASETS, type BundledDatasetSpec } from './data/sampleDatasets';
 import { parseCsvContent } from './engine/csvParser';
-import { recalculateQualityScore, runDetectionEngine } from './engine/detector';
+import { detectJoinKey, recalculateQualityScore, runDetectionEngine } from './engine/detector';
 import { profileTable } from './engine/profiler';
 import { getCorrectionDisposition, isManualVerificationValue } from './engine/transformer';
 import {
@@ -56,9 +56,31 @@ import type {
   DatasetHistorySummary,
   DatasetWorkspace,
   ParsedTable,
+  QualityIssue,
+  QualityScoreBreakdown,
   ReviewStatus,
   WorkspacePage,
 } from './types/datasentinel';
+
+function syncIssuesWithScorecard(
+  issues: QualityIssue[],
+  scorecard: QualityScoreBreakdown,
+  investigations: Record<string, AiInvestigationResult>
+): QualityIssue[] {
+  return issues.map((iss) => {
+    if (iss.status === 'dismissed') return iss;
+    const res = scorecard.issueResolutions[iss.id];
+    if (!res) return iss;
+    if (res.resolutionState === 'resolved') {
+      return iss.status === 'resolved' ? iss : { ...iss, status: 'resolved' as const };
+    }
+    if (iss.status === 'resolved') {
+      const fallbackStatus = investigations[iss.id] ? 'investigated' : 'open';
+      return { ...iss, status: fallbackStatus as QualityIssue['status'] };
+    }
+    return iss;
+  });
+}
 
 function buildWorkspaceFromTables(params: {
   id: string;
@@ -337,26 +359,32 @@ function AppShell() {
       };
     }
 
-    const updatedIssues = workspace.issues.map((i) =>
+    const effectiveJoinKey =
+      workspace.joinKey || detectJoinKey(workspace.primaryTable, workspace.referenceTable);
+    const updatedInvestigations = {
+      ...workspace.investigations,
+      [issueId]: result,
+    };
+    const nextIssues = workspace.issues.map((i) =>
       i.id === issueId && i.status === 'open' ? { ...i, status: 'investigated' as const } : i
     );
     const updatedCorrections = mergeAiCorrections(workspace.corrections, suggestedCorrections);
+    const nextScorecard = recalculateQualityScore(
+      workspace.primaryTable,
+      nextIssues,
+      updatedCorrections,
+      workspace.referenceTable,
+      effectiveJoinKey,
+      workspace.profiles
+    );
+    const updatedIssues = syncIssuesWithScorecard(nextIssues, nextScorecard, updatedInvestigations);
     const updatedWs: DatasetWorkspace = {
       ...workspace,
+      joinKey: effectiveJoinKey,
       issues: updatedIssues,
       corrections: updatedCorrections,
-      investigations: {
-        ...workspace.investigations,
-        [issueId]: result,
-      },
-      scorecard: recalculateQualityScore(
-        workspace.primaryTable,
-        updatedIssues,
-        updatedCorrections,
-        workspace.referenceTable,
-        workspace.joinKey,
-        workspace.profiles
-      ),
+      investigations: updatedInvestigations,
+      scorecard: nextScorecard,
     };
 
     setWorkspace(updatedWs);
@@ -435,28 +463,32 @@ function AppShell() {
       };
     }
 
+    const effectiveJoinKey =
+      workspace.joinKey || detectJoinKey(workspace.primaryTable, workspace.referenceTable);
     const nextScorecard = recalculateQualityScore(
       workspace.primaryTable,
       workspace.issues,
       updatedCorrections,
       workspace.referenceTable,
-      workspace.joinKey,
+      effectiveJoinKey,
       workspace.profiles
     );
 
-    let newlyResolvedIssueId: string | null = null;
-    const updatedIssues = workspace.issues.map((iss) => {
-      if (iss.id !== targetCorr.issueId) return iss;
-      const res = nextScorecard.issueResolutions[iss.id];
-      if (res && res.resolutionState === 'resolved') {
-        if (iss.status !== 'resolved') newlyResolvedIssueId = iss.id;
-        return { ...iss, status: 'resolved' as const };
-      }
-      return iss;
-    });
+    const updatedIssues = syncIssuesWithScorecard(
+      workspace.issues,
+      nextScorecard,
+      workspace.investigations
+    );
+    const prevTarget = workspace.issues.find((i) => i.id === targetCorr.issueId);
+    const nextTarget = updatedIssues.find((i) => i.id === targetCorr.issueId);
+    const newlyResolvedIssueId =
+      nextTarget && nextTarget.status === 'resolved' && prevTarget?.status !== 'resolved'
+        ? nextTarget.id
+        : null;
 
     const updatedWs: DatasetWorkspace = {
       ...workspace,
+      joinKey: effectiveJoinKey,
       issues: updatedIssues,
       corrections: updatedCorrections,
       scorecard: nextScorecard,
@@ -539,27 +571,29 @@ function AppShell() {
         : c
     );
 
+    const effectiveJoinKey =
+      workspace.joinKey || detectJoinKey(workspace.primaryTable, workspace.referenceTable);
     const nextScorecard = recalculateQualityScore(
       workspace.primaryTable,
       workspace.issues,
       updatedCorrections,
       workspace.referenceTable,
-      workspace.joinKey,
+      effectiveJoinKey,
       workspace.profiles
     );
 
-    const newlyResolvedIds: string[] = [];
-    const updatedIssues = workspace.issues.map((iss) => {
-      const res = nextScorecard.issueResolutions[iss.id];
-      if (res && res.resolutionState === 'resolved') {
-        if (iss.status !== 'resolved') newlyResolvedIds.push(iss.id);
-        return { ...iss, status: 'resolved' as const };
-      }
-      return iss;
-    });
+    const updatedIssues = syncIssuesWithScorecard(
+      workspace.issues,
+      nextScorecard,
+      workspace.investigations
+    );
+    const newlyResolvedIds = updatedIssues
+      .filter((iss, idx) => iss.status === 'resolved' && workspace.issues[idx]?.status !== 'resolved')
+      .map((iss) => iss.id);
 
     const updatedWs: DatasetWorkspace = {
       ...workspace,
+      joinKey: effectiveJoinKey,
       issues: updatedIssues,
       corrections: updatedCorrections,
       scorecard: nextScorecard,
@@ -657,20 +691,25 @@ function AppShell() {
 
   const handleDismissIssue = async (issueId: string) => {
     if (!workspace) return;
-    const updatedIssues = workspace.issues.map((i) =>
+    const effectiveJoinKey =
+      workspace.joinKey || detectJoinKey(workspace.primaryTable, workspace.referenceTable);
+    const nextIssues = workspace.issues.map((i) =>
       i.id === issueId ? { ...i, status: 'dismissed' as const } : i
     );
+    const nextScorecard = recalculateQualityScore(
+      workspace.primaryTable,
+      nextIssues,
+      workspace.corrections,
+      workspace.referenceTable,
+      effectiveJoinKey,
+      workspace.profiles
+    );
+    const updatedIssues = syncIssuesWithScorecard(nextIssues, nextScorecard, workspace.investigations);
     const updatedWs: DatasetWorkspace = {
       ...workspace,
+      joinKey: effectiveJoinKey,
       issues: updatedIssues,
-      scorecard: recalculateQualityScore(
-        workspace.primaryTable,
-        updatedIssues,
-        workspace.corrections,
-        workspace.referenceTable,
-        workspace.joinKey,
-        workspace.profiles
-      ),
+      scorecard: nextScorecard,
     };
     setWorkspace(updatedWs);
     persistLocal(updatedWs);

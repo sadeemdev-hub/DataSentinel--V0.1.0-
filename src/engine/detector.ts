@@ -288,6 +288,45 @@ function buildScoreSnapshotFromMeta(params: {
   };
 }
 
+function isReferenceDependentIssue(issue: Pick<QualityIssue, 'category' | 'title'>): boolean {
+  if (issue.category !== 'suspicious_relationship') return false;
+  return /^(Orphan foreign key in |Activity recorded for |Cross-table mismatch in )/i.test(issue.title);
+}
+
+export function isIssueUnresolved(
+  issue: QualityIssue,
+  scorecard: Pick<QualityScoreBreakdown, 'issueResolutions'> | undefined,
+  corrections: CorrectionRecommendation[] = []
+): boolean {
+  if (issue.status === 'dismissed') return false;
+  const res = scorecard?.issueResolutions?.[issue.id];
+  if (res) {
+    return res.resolutionState !== 'resolved' && res.resolutionState !== 'dismissed';
+  }
+
+  // Safe fallback when issueResolutions is missing or stale
+  const issueCorrs = corrections.filter((c) => c.issueId === issue.id);
+  let hasApprovedFix = false;
+  for (const corr of issueCorrs) {
+    const disposition = getCorrectionDisposition(corr);
+    if (
+      disposition === 'manually_verified' ||
+      disposition === 'rejected' ||
+      disposition === 'pending'
+    ) {
+      return true;
+    }
+    if (disposition === 'approved_fix') {
+      hasApprovedFix = true;
+    }
+  }
+
+  if (issue.status === 'resolved' && hasApprovedFix) {
+    return false;
+  }
+  return true;
+}
+
 export function recalculateQualityScore(
   table: ParsedTable,
   issues: QualityIssue[],
@@ -297,10 +336,11 @@ export function recalculateQualityScore(
   baseProfiles?: ColumnProfile[],
   baseMeta?: DetectionMeta
 ): QualityScoreBreakdown {
+  const effectiveJoinKey = explicitJoinKey || detectJoinKey(table, reference);
   const resolvedProfiles = baseProfiles ?? profileTable(table);
   const resolvedBaseOutput = baseMeta
     ? null
-    : runDetectionEngine(table, resolvedProfiles, reference, explicitJoinKey, { skipProjection: true });
+    : runDetectionEngine(table, resolvedProfiles, reference, effectiveJoinKey, { skipProjection: true });
   const resolvedBaseMeta = baseMeta ?? resolvedBaseOutput!.meta;
 
   // 1. Current Score (original uploaded dataset, untouched)
@@ -345,7 +385,7 @@ export function recalculateQualityScore(
     patchedTable = patched.table;
     patchedCellKeys = patched.patchedCellKeys;
     const patchedProfiles = profileTable(patchedTable);
-    const patchedRun = runDetectionEngine(patchedTable, patchedProfiles, reference, explicitJoinKey, {
+    const patchedRun = runDetectionEngine(patchedTable, patchedProfiles, reference, effectiveJoinKey, {
       skipProjection: true,
     });
     patchedIssues = patchedRun.issues;
@@ -399,12 +439,27 @@ export function recalculateQualityScore(
     const matchingPatched = patchedBySig.get(sig) ?? [];
     const remainingPatchedRows = new Set<number>(matchingPatched.flatMap((p) => p.affectedRowIndices));
 
-    const remainingAffectedRowCount =
-      origIssue.affectedRowIndices.length > 0
-        ? origIssue.affectedRowIndices.filter((r) => remainingPatchedRows.has(r)).length
-        : remainingPatchedRows.size > 0
-          ? origIssue.affectedRowCount
-          : 0;
+    let remainingAffectedRowCount: number;
+    if (
+      concreteFixCount > 0 &&
+      isReferenceDependentIssue(origIssue) &&
+      (!reference || !effectiveJoinKey)
+    ) {
+      // Reference context unavailable during revalidation: never mark unpatched rows resolved
+      remainingAffectedRowCount =
+        origIssue.affectedRowIndices.length > 0
+          ? origIssue.affectedRowIndices.filter(
+              (r) => !patchedCellKeys.has(`${r}::${origIssue.affectedColumn}`)
+            ).length
+          : origIssue.affectedRowCount;
+    } else {
+      remainingAffectedRowCount =
+        origIssue.affectedRowIndices.length > 0
+          ? origIssue.affectedRowIndices.filter((r) => remainingPatchedRows.has(r)).length
+          : remainingPatchedRows.size > 0
+            ? origIssue.affectedRowCount
+            : 0;
+    }
 
     const issueCorrs = corrections.filter((c) => c.issueId === origIssue.id);
     let approvedFixesForIssue = 0;

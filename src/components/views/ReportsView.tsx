@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Download, FileText, Loader2, Printer, Sparkles } from 'lucide-react';
+import { isIssueUnresolved } from '../../engine/detector';
 import { serializeTableToCsv } from '../../engine/csvParser';
 import { buildPatchedRows, getCorrectionDisposition } from '../../engine/transformer';
 import type { DatasetWorkspace } from '../../types/datasentinel';
@@ -35,13 +36,7 @@ export function ReportsView({ workspace, onSaveExecutiveSummary }: ReportsViewPr
   const manuallyVerified = corrections.filter((c) => getCorrectionDisposition(c) === 'manually_verified');
   const rejected = corrections.filter((c) => getCorrectionDisposition(c) === 'rejected');
   const pending = corrections.filter((c) => getCorrectionDisposition(c) === 'pending');
-  const unresolvedIssues = issues.filter((i) => {
-    const res = scorecard.issueResolutions[i.id];
-    if (res) {
-      return res.resolutionState !== 'resolved' && res.resolutionState !== 'dismissed';
-    }
-    return i.status === 'open' || i.status === 'investigated';
-  });
+  const unresolvedIssues = issues.filter((i) => isIssueUnresolved(i, scorecard, corrections));
   const anomalies = issues.filter((i) => i.nature === 'statistical_anomaly');
 
   const formatDimReport = (key: keyof typeof scorecard.dimensions): string => {
@@ -381,8 +376,8 @@ export function ReportsView({ workspace, onSaveExecutiveSummary }: ReportsViewPr
           {unresolvedIssues.length === 0 ? (
             <p className="text-xs text-slate-500">All detected issues have been resolved or dismissed.</p>
           ) : (
-            <div className="divide-y divide-slate-100">
-              {unresolvedIssues.slice(0, 8).map((iss) => (
+            <div className="divide-y divide-slate-100 max-h-[420px] overflow-y-auto">
+              {unresolvedIssues.map((iss) => (
                 <div key={iss.id} className="py-2.5 flex items-center justify-between gap-3 text-xs">
                   <div className="min-w-0">
                     <div className="font-medium text-slate-900 truncate">

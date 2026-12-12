@@ -16,7 +16,7 @@ import {
   handleFirestoreError,
   OperationType,
 } from './firebase';
-import { recalculateQualityScore } from '../engine/detector';
+import { detectJoinKey, recalculateQualityScore } from '../engine/detector';
 import { getCorrectionDisposition } from '../engine/transformer';
 import type {
   AiInvestigationResult,
@@ -43,20 +43,26 @@ export function saveWorkspaceLocal(workspace: DatasetWorkspace): boolean {
 }
 
 export function hydrateWorkspaceScorecard(workspace: DatasetWorkspace): DatasetWorkspace {
+  const effectiveJoinKey =
+    workspace.joinKey || detectJoinKey(workspace.primaryTable, workspace.referenceTable);
   const scorecard = recalculateQualityScore(
     workspace.primaryTable,
     workspace.issues,
     workspace.corrections,
     workspace.referenceTable,
-    workspace.joinKey,
+    effectiveJoinKey,
     workspace.profiles
   );
 
-  // Sanitize any legacy issues falsely marked 'resolved' when remaining deterministic findings still exist
+  // Sanitize any stale/legacy issue statuses against recalculated deterministic resolutions
   const normalizedIssues = workspace.issues.map((iss) => {
-    if (iss.status === 'resolved') {
-      const res = scorecard.issueResolutions[iss.id];
-      if (res && res.resolutionState !== 'resolved') {
+    if (iss.status === 'dismissed') return iss;
+    const res = scorecard.issueResolutions[iss.id];
+    if (res) {
+      if (res.resolutionState === 'resolved' && iss.status !== 'resolved') {
+        return { ...iss, status: 'resolved' as const };
+      }
+      if (iss.status === 'resolved' && res.resolutionState !== 'resolved') {
         const fallbackStatus = workspace.investigations?.[iss.id] ? 'investigated' : 'open';
         return { ...iss, status: fallbackStatus as QualityIssue['status'] };
       }
@@ -66,6 +72,7 @@ export function hydrateWorkspaceScorecard(workspace: DatasetWorkspace): DatasetW
 
   return {
     ...workspace,
+    joinKey: effectiveJoinKey,
     issues: normalizedIssues,
     scorecard,
   };

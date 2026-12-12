@@ -4,7 +4,12 @@ import { BUNDLED_DATASETS } from '../../data/sampleDatasets';
 import { hydrateWorkspaceScorecard } from '../../lib/workspaceStorage';
 import type { CorrectionRecommendation, DatasetWorkspace } from '../../types/datasentinel';
 import { parseCsvContent, serializeTableToCsv } from '../csvParser';
-import { DIMENSION_WEIGHTS, recalculateQualityScore, runDetectionEngine } from '../detector';
+import {
+  DIMENSION_WEIGHTS,
+  isIssueUnresolved,
+  recalculateQualityScore,
+  runDetectionEngine,
+} from '../detector';
 import { isMissingValue, profileTable } from '../profiler';
 import { createPatchedTable, getCorrectionDisposition } from '../transformer';
 
@@ -408,4 +413,175 @@ test('9. Regression checks across all 3 bundled datasets & legacy workspace hydr
   assert.equal(hydrated.corrections[0].reviewStatus, 'rejected');
   assert.equal(hydrated.corrections[0].reviewerNote, 'Keep original');
   assert.equal(hydrated.scorecard.verifiedScore, eRes.scorecard.overallScore);
+});
+
+test('10. Remaining Unresolved Problems visibility: manual verification, rejection, resolution, dismissal, and missing/stale issueResolutions', () => {
+  const primaryCsv = [
+    'transaction_id,customer_id,email,order_date,amount',
+    'TXN-1,C-101,,2026-01-05,100',
+    'TXN-2,C-101,a@example.com,01/06/2026,120',
+    'TXN-3,C-102,b@example.com,2026-01-07,-50',
+    'TXN-4,C-999,c@example.com,2026-01-08,150',
+    'TXN-5,C-103,d@example.com,2026-01-09,180',
+    'TXN-6,C-101,a@example.com,2026-01-10,110',
+  ].join('\n');
+  const refCsv = [
+    'customer_id,status',
+    'C-101,Active',
+    'C-102,Active',
+    'C-103,Active',
+  ].join('\n');
+
+  const { table, refTable, profiles, issues, corrections, detectedJoinKey } = analyzeCsv(
+    primaryCsv,
+    refCsv,
+    'customer_id'
+  );
+
+  // Confirm expected issue layout: ISS-001 (missing), ISS-002 (date format), ISS-003 (out_of_range), ISS-004 (orphan C-999)
+  const iss1 = issues.find((i) => i.issueCode === 'ISS-001')!;
+  const iss2 = issues.find((i) => i.issueCode === 'ISS-002')!;
+  const iss3 = issues.find((i) => i.issueCode === 'ISS-003')!;
+  const iss4 = issues.find((i) => i.issueCode === 'ISS-004')!;
+  assert.ok(iss1 && iss2 && iss3 && iss4);
+  assert.equal(iss4.category, 'suspicious_relationship');
+  assert.equal(iss4.entityKeyValue, 'C-999');
+
+  // Manually verify ISS-001 (replace email suggestion with manual verification) and ISS-004 (AI C-999 manual verification),
+  // approve ISS-002 concrete ISO date patch (genuinely resolved), and reject ISS-003.
+  const updatedCorrs: CorrectionRecommendation[] = [
+    ...corrections
+      .filter((c) => c.issueId !== iss1.id)
+      .map((c) => {
+        if (c.issueId === iss2.id) return { ...c, reviewStatus: 'approved' as const };
+        if (c.issueId === iss3.id) return { ...c, reviewStatus: 'rejected' as const };
+        return c;
+      }),
+    {
+      id: 'cor_iss1_manual',
+      issueId: iss1.id,
+      issueCode: iss1.issueCode,
+      rowIndex: 0,
+      columnName: 'email',
+      originalValue: '',
+      proposedValue: '[VERIFY WITH OWNER]',
+      reason: 'Verify missing email with record owner.',
+      supportingEvidence: 'Row 1 email is blank.',
+      confidence: 'manual_verification',
+      reviewStatus: 'approved',
+      reviewerNote: 'Verified manually',
+      source: 'deterministic',
+      updatedAt: new Date().toISOString(),
+    },
+    {
+      id: 'ai_iss_004_r3_customer_id',
+      issueId: iss4.id,
+      issueCode: iss4.issueCode,
+      rowIndex: 3,
+      columnName: 'customer_id',
+      originalValue: 'C-999',
+      proposedValue: '[VERIFY WITH OWNER]',
+      reason: 'Orphan customer_id C-999 absent from reference CSV.',
+      supportingEvidence: 'Row 4 customer_id=C-999 has no match.',
+      confidence: 'manual_verification',
+      reviewStatus: 'approved',
+      reviewerNote: 'Verified manually',
+      source: 'ai_investigation',
+      updatedAt: new Date().toISOString(),
+    },
+  ];
+
+  const sc = recalculateQualityScore(table, issues, updatedCorrs, refTable, detectedJoinKey, profiles);
+  assert.equal(sc.issueResolutions[iss1.id].resolutionState, 'manually_verified');
+  assert.equal(sc.issueResolutions[iss2.id].resolutionState, 'resolved');
+  assert.equal(sc.issueResolutions[iss3.id].resolutionState, 'rejected');
+  assert.equal(sc.issueResolutions[iss4.id].resolutionState, 'manually_verified');
+
+  // 1) Manually verified ISS-001 and ISS-004 both remain visible; 2) Rejected ISS-003 remains visible; 3) Resolved ISS-002 disappears
+  const visibleCodes = issues
+    .filter((iss) => isIssueUnresolved(iss, sc, updatedCorrs))
+    .map((iss) => iss.issueCode);
+  assert.deepEqual(visibleCodes, ['ISS-001', 'ISS-003', 'ISS-004']);
+
+  // Reference context omission during revalidation must NOT falsely mark ISS-004 resolved
+  const scWithoutRef = recalculateQualityScore(table, issues, updatedCorrs, undefined, undefined, profiles);
+  assert.equal(scWithoutRef.issueResolutions[iss4.id].resolutionState, 'manually_verified');
+  assert.equal(isIssueUnresolved(iss4, scWithoutRef, updatedCorrs), true);
+
+  // 4) Dismissed finding follows existing dismissal policy and is excluded
+  const issuesWithDismissed = issues.map((iss) =>
+    iss.id === iss3.id ? { ...iss, status: 'dismissed' as const } : iss
+  );
+  const scDismissed = recalculateQualityScore(
+    table,
+    issuesWithDismissed,
+    updatedCorrs,
+    refTable,
+    detectedJoinKey,
+    profiles
+  );
+  assert.equal(scDismissed.issueResolutions[iss3.id].resolutionState, 'dismissed');
+  assert.deepEqual(
+    issuesWithDismissed.filter((iss) => isIssueUnresolved(iss, scDismissed, updatedCorrs)).map((i) => i.issueCode),
+    ['ISS-001', 'ISS-004']
+  );
+
+  // 5) Missing or stale issueResolutions entries (including legacy status='resolved' on manually verified ISS-004) are handled safely
+  const staleWorkspace: DatasetWorkspace = {
+    id: 'ds_stale_unresolved',
+    name: 'Stale',
+    uploadedAt: '2026-01-01T00:00:00.000Z',
+    storageMode: 'demo',
+    primaryTable: table,
+    referenceTable: refTable,
+    joinKey: undefined, // verify hydration recovers joinKey from referenceTable
+    profiles,
+    issues: issues.map((iss) =>
+      iss.id === iss4.id ? { ...iss, status: 'resolved' as const } : iss
+    ),
+    scorecard: { ...sc, issueResolutions: {} }, // missing issueResolutions entries
+    investigations: {
+      [iss4.id]: {
+        issueId: iss4.id,
+        whatHappened: 'Orphan key C-999.',
+        whyFlagged: 'Missing in master.',
+        involvedRecords: 'Row 4',
+        supportingEvidence: ['C-999 absent'],
+        possibleCauses: ['Unsynced customer'],
+        downstreamConsequences: ['Join failure'],
+        nextChecks: ['Check CRM'],
+        factVsHypothesisNote: 'Fact vs hypothesis.',
+        generatedAt: '2026-01-01T00:00:00.000Z',
+      },
+    },
+    corrections: updatedCorrs,
+  };
+
+  // Even BEFORE hydration, isIssueUnresolved safely retains manually verified ISS-004 & rejected ISS-003 when issueResolutions is empty
+  assert.equal(
+    isIssueUnresolved(staleWorkspace.issues.find((i) => i.id === iss4.id)!, staleWorkspace.scorecard, updatedCorrs),
+    true
+  );
+  assert.equal(
+    isIssueUnresolved(staleWorkspace.issues.find((i) => i.id === iss3.id)!, staleWorkspace.scorecard, updatedCorrs),
+    true
+  );
+  // Genuinely resolved ISS-002 (status='resolved' + concrete approved_fix) is excluded safely even with empty issueResolutions
+  assert.equal(
+    isIssueUnresolved({ ...iss2, status: 'resolved' }, staleWorkspace.scorecard, updatedCorrs),
+    false
+  );
+
+  // After hydration: joinKey is recovered, ISS-004 status is restored to 'investigated', and ISS-001/ISS-003/ISS-004 remain unresolved
+  const hydratedStale = hydrateWorkspaceScorecard(staleWorkspace);
+  assert.equal(hydratedStale.joinKey, 'customer_id');
+  const hydratedIss4 = hydratedStale.issues.find((i) => i.id === iss4.id)!;
+  assert.equal(hydratedIss4.status, 'investigated');
+  assert.equal(hydratedStale.scorecard.issueResolutions[iss4.id].resolutionState, 'manually_verified');
+  assert.deepEqual(
+    hydratedStale.issues
+      .filter((i) => isIssueUnresolved(i, hydratedStale.scorecard, hydratedStale.corrections))
+      .map((i) => i.issueCode),
+    ['ISS-001', 'ISS-003', 'ISS-004']
+  );
 });
