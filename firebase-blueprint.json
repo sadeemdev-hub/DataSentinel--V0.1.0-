@@ -1,0 +1,416 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account profile isolated to the authenticated owner.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 200
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "email", "createdAt", "updatedAt"]
+    },
+    "DatasetRecord": {
+      "title": "DatasetRecord",
+      "description": "Persisted dataset metadata, deterministic quality dimensions, and summary counts.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "referenceName": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "joinKey": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "rowCount": {
+          "type": "integer"
+        },
+        "columnCount": {
+          "type": "integer"
+        },
+        "overallScore": {
+          "type": "number"
+        },
+        "completenessScore": {
+          "type": "number"
+        },
+        "validityScore": {
+          "type": "number"
+        },
+        "uniquenessScore": {
+          "type": "number"
+        },
+        "consistencyScore": {
+          "type": "number"
+        },
+        "anomalyScore": {
+          "type": "number"
+        },
+        "issueCount": {
+          "type": "integer"
+        },
+        "criticalCount": {
+          "type": "integer"
+        },
+        "anomalyCount": {
+          "type": "integer"
+        },
+        "resolvedCount": {
+          "type": "integer"
+        },
+        "columnNames": {
+          "type": "array"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "rowCount",
+        "columnCount",
+        "overallScore",
+        "completenessScore",
+        "validityScore",
+        "uniquenessScore",
+        "consistencyScore",
+        "anomalyScore",
+        "issueCount",
+        "criticalCount",
+        "anomalyCount",
+        "resolvedCount",
+        "columnNames",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "QualityIssue": {
+      "title": "QualityIssue",
+      "description": "Deterministic data quality failure or statistical anomaly belonging to a dataset.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "datasetId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "issueCode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "missing_values",
+            "duplicate_records",
+            "invalid_formats",
+            "out_of_range",
+            "inconsistent_categories",
+            "cross_column_contradiction",
+            "suspicious_relationship",
+            "statistical_anomaly",
+            "pattern_shift"
+          ]
+        },
+        "nature": {
+          "type": "string",
+          "enum": ["verified_failure", "statistical_anomaly"]
+        },
+        "severity": {
+          "type": "string",
+          "enum": ["critical", "high", "medium", "low"]
+        },
+        "affectedColumn": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "affectedRowCount": {
+          "type": "integer"
+        },
+        "observedValue": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "expectedCondition": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "evidenceSummary": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "explanation": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "investigated", "resolved", "dismissed"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "datasetId",
+        "issueCode",
+        "category",
+        "nature",
+        "severity",
+        "affectedColumn",
+        "affectedRowCount",
+        "observedValue",
+        "expectedCondition",
+        "evidenceSummary",
+        "explanation",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AiInvestigation": {
+      "title": "AiInvestigation",
+      "description": "Structured Gemini root-cause investigation briefing anchored to an issue.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "datasetId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "issueId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "whatHappened": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1500
+        },
+        "whyFlagged": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1500
+        },
+        "involvedRecords": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1500
+        },
+        "supportingEvidence": {
+          "type": "array"
+        },
+        "possibleCauses": {
+          "type": "array"
+        },
+        "downstreamConsequences": {
+          "type": "array"
+        },
+        "nextChecks": {
+          "type": "array"
+        },
+        "factVsHypothesisNote": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "datasetId",
+        "issueId",
+        "whatHappened",
+        "whyFlagged",
+        "involvedRecords",
+        "supportingEvidence",
+        "possibleCauses",
+        "downstreamConsequences",
+        "nextChecks",
+        "factVsHypothesisNote",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CorrectionAction": {
+      "title": "CorrectionAction",
+      "description": "Proposed cell-level correction with human review status.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "datasetId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "issueId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "rowIndex": {
+          "type": "integer"
+        },
+        "columnName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "originalValue": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "proposedValue": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "supportingEvidence": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "confidence": {
+          "type": "string",
+          "enum": ["high", "medium", "manual_verification"]
+        },
+        "reviewStatus": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"]
+        },
+        "reviewerNote": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "datasetId",
+        "issueId",
+        "rowIndex",
+        "columnName",
+        "originalValue",
+        "proposedValue",
+        "reason",
+        "supportingEvidence",
+        "confidence",
+        "reviewStatus",
+        "reviewerNote",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Authenticated user profile (owner-only access)."
+    },
+    "/users/{userId}/datasets/{datasetId}": {
+      "schema": { "$ref": "#/entities/DatasetRecord" },
+      "description": "Uploaded or analyzed datasets owned by userId."
+    },
+    "/users/{userId}/datasets/{datasetId}/issues/{issueId}": {
+      "schema": { "$ref": "#/entities/QualityIssue" },
+      "description": "Deterministic issues and statistical anomalies detected for a dataset."
+    },
+    "/users/{userId}/datasets/{datasetId}/investigations/{investigationId}": {
+      "schema": { "$ref": "#/entities/AiInvestigation" },
+      "description": "Grounded Gemini investigation briefings linked to issues."
+    },
+    "/users/{userId}/datasets/{datasetId}/corrections/{correctionId}": {
+      "schema": { "$ref": "#/entities/CorrectionAction" },
+      "description": "Cell-level correction recommendations and human review decisions."
+    }
+  }
+}

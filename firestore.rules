@@ -1,0 +1,275 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Reusable Hardened Primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidStringList(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || arr[0] is string);
+    }
+
+    // Entity Validation Blueprints
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDatasetRecord(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'name', 'rowCount', 'columnCount', 'overallScore',
+          'completenessScore', 'validityScore', 'uniquenessScore',
+          'consistencyScore', 'anomalyScore', 'issueCount',
+          'criticalCount', 'anomalyCount', 'resolvedCount',
+          'columnNames', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'name', 'referenceName', 'joinKey', 'rowCount', 'columnCount',
+          'overallScore', 'completenessScore', 'validityScore', 'uniquenessScore',
+          'consistencyScore', 'anomalyScore', 'issueCount',
+          'criticalCount', 'anomalyCount', 'resolvedCount',
+          'columnNames', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 160
+        && (!('referenceName' in data) || (data.referenceName is string && data.referenceName.size() <= 160))
+        && (!('joinKey' in data) || (data.joinKey is string && data.joinKey.size() <= 80))
+        && data.rowCount is int && data.rowCount >= 0
+        && data.columnCount is int && data.columnCount >= 1 && data.columnCount <= 80
+        && data.overallScore is number && data.overallScore >= 0 && data.overallScore <= 100
+        && data.completenessScore is number && data.completenessScore >= 0 && data.completenessScore <= 100
+        && data.validityScore is number && data.validityScore >= 0 && data.validityScore <= 100
+        && data.uniquenessScore is number && data.uniquenessScore >= 0 && data.uniquenessScore <= 100
+        && data.consistencyScore is number && data.consistencyScore >= 0 && data.consistencyScore <= 100
+        && data.anomalyScore is number && data.anomalyScore >= 0 && data.anomalyScore <= 100
+        && data.issueCount is int && data.issueCount >= 0
+        && data.criticalCount is int && data.criticalCount >= 0
+        && data.anomalyCount is int && data.anomalyCount >= 0
+        && data.resolvedCount is int && data.resolvedCount >= 0
+        && data.columnNames is list && data.columnNames.size() >= 1 && data.columnNames.size() <= 80 && data.columnNames[0] is string
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidQualityIssue(data, userId, datasetId) {
+      return data.keys().hasAll([
+          'ownerId', 'datasetId', 'issueCode', 'category', 'nature', 'severity',
+          'affectedColumn', 'affectedRowCount', 'observedValue', 'expectedCondition',
+          'evidenceSummary', 'explanation', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'datasetId', 'issueCode', 'category', 'nature', 'severity',
+          'affectedColumn', 'affectedRowCount', 'observedValue', 'expectedCondition',
+          'evidenceSummary', 'explanation', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId) && data.ownerId == userId
+        && isValidId(data.datasetId) && data.datasetId == datasetId
+        && data.issueCode is string && data.issueCode.size() >= 1 && data.issueCode.size() <= 32
+        && data.category in [
+          'missing_values', 'duplicate_records', 'invalid_formats', 'out_of_range',
+          'inconsistent_categories', 'cross_column_contradiction', 'suspicious_relationship',
+          'statistical_anomaly', 'pattern_shift'
+        ]
+        && data.nature in ['verified_failure', 'statistical_anomaly']
+        && data.severity in ['critical', 'high', 'medium', 'low']
+        && data.affectedColumn is string && data.affectedColumn.size() >= 1 && data.affectedColumn.size() <= 120
+        && data.affectedRowCount is int && data.affectedRowCount >= 0
+        && data.observedValue is string && data.observedValue.size() <= 400
+        && data.expectedCondition is string && data.expectedCondition.size() <= 400
+        && data.evidenceSummary is string && data.evidenceSummary.size() <= 1000
+        && data.explanation is string && data.explanation.size() <= 1000
+        && data.status in ['open', 'investigated', 'resolved', 'dismissed']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAiInvestigation(data, userId, datasetId, issueId) {
+      return data.keys().hasAll([
+          'ownerId', 'datasetId', 'issueId', 'whatHappened', 'whyFlagged',
+          'involvedRecords', 'supportingEvidence', 'possibleCauses',
+          'downstreamConsequences', 'nextChecks', 'factVsHypothesisNote', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'datasetId', 'issueId', 'whatHappened', 'whyFlagged',
+          'involvedRecords', 'supportingEvidence', 'possibleCauses',
+          'downstreamConsequences', 'nextChecks', 'factVsHypothesisNote', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId) && data.ownerId == userId
+        && isValidId(data.datasetId) && data.datasetId == datasetId
+        && isValidId(data.issueId) && data.issueId == issueId
+        && data.whatHappened is string && data.whatHappened.size() >= 1 && data.whatHappened.size() <= 1500
+        && data.whyFlagged is string && data.whyFlagged.size() >= 1 && data.whyFlagged.size() <= 1500
+        && data.involvedRecords is string && data.involvedRecords.size() >= 1 && data.involvedRecords.size() <= 1500
+        && isValidStringList(data.supportingEvidence, 10)
+        && isValidStringList(data.possibleCauses, 8)
+        && isValidStringList(data.downstreamConsequences, 8)
+        && isValidStringList(data.nextChecks, 8)
+        && data.factVsHypothesisNote is string && data.factVsHypothesisNote.size() >= 1 && data.factVsHypothesisNote.size() <= 1000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCorrectionAction(data, userId, datasetId) {
+      return data.keys().hasAll([
+          'ownerId', 'datasetId', 'issueId', 'rowIndex', 'columnName',
+          'originalValue', 'proposedValue', 'reason', 'supportingEvidence',
+          'confidence', 'reviewStatus', 'reviewerNote', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'datasetId', 'issueId', 'rowIndex', 'columnName',
+          'originalValue', 'proposedValue', 'reason', 'supportingEvidence',
+          'confidence', 'reviewStatus', 'reviewerNote', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId) && data.ownerId == userId
+        && isValidId(data.datasetId) && data.datasetId == datasetId
+        && isValidId(data.issueId)
+        && data.rowIndex is int && data.rowIndex >= 0
+        && data.columnName is string && data.columnName.size() >= 1 && data.columnName.size() <= 120
+        && data.originalValue is string && data.originalValue.size() <= 500
+        && data.proposedValue is string && data.proposedValue.size() <= 500
+        && data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 1000
+        && data.supportingEvidence is string && data.supportingEvidence.size() <= 1000
+        && data.confidence in ['high', 'medium', 'manual_verification']
+        && data.reviewStatus in ['pending', 'approved', 'rejected']
+        && data.reviewerNote is string && data.reviewerNote.size() <= 500
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function parentDatasetOwned(userId, datasetId) {
+      return exists(/databases/$(database)/documents/users/$(userId)/datasets/$(datasetId))
+        && get(/databases/$(database)/documents/users/$(userId)/datasets/$(datasetId)).data.ownerId == userId;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId) && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'updatedAt']);
+      allow delete: if false;
+
+      match /datasets/{datasetId} {
+        allow get: if isValidId(userId) && isValidId(datasetId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(datasetId) && isOwner(userId)
+          && isValidDatasetRecord(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(datasetId) && isOwner(userId)
+          && isValidDatasetRecord(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['resolvedCount', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(datasetId) && isOwner(userId);
+
+        match /issues/{issueId} {
+          allow get: if isValidId(userId) && isValidId(datasetId) && isValidId(issueId) && isOwner(userId);
+          allow list: if isValidId(userId) && isValidId(datasetId) && isOwner(userId) && resource.data.ownerId == request.auth.uid;
+          allow create: if isValidId(userId) && isValidId(datasetId) && isValidId(issueId) && isOwner(userId)
+            && isValidQualityIssue(incoming(), userId, datasetId)
+            && incoming().createdAt == request.time
+            && incoming().updatedAt == request.time
+            && parentDatasetOwned(userId, datasetId);
+          allow update: if isValidId(userId) && isValidId(datasetId) && isValidId(issueId) && isOwner(userId)
+            && isValidQualityIssue(incoming(), userId, datasetId)
+            && incoming().ownerId == existing().ownerId
+            && incoming().datasetId == existing().datasetId
+            && incoming().createdAt == existing().createdAt
+            && incoming().updatedAt == request.time
+            && existing().status in ['open', 'investigated']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+          allow delete: if isValidId(userId) && isValidId(datasetId) && isValidId(issueId) && isOwner(userId);
+        }
+
+        match /investigations/{investigationId} {
+          allow get: if isValidId(userId) && isValidId(datasetId) && isValidId(investigationId) && isOwner(userId);
+          allow list: if isValidId(userId) && isValidId(datasetId) && isOwner(userId) && resource.data.ownerId == request.auth.uid;
+          allow create: if isValidId(userId) && isValidId(datasetId) && isValidId(investigationId) && isOwner(userId)
+            && isValidAiInvestigation(incoming(), userId, datasetId, investigationId)
+            && incoming().createdAt == request.time
+            && incoming().updatedAt == request.time
+            && parentDatasetOwned(userId, datasetId);
+          allow update: if isValidId(userId) && isValidId(datasetId) && isValidId(investigationId) && isOwner(userId)
+            && isValidAiInvestigation(incoming(), userId, datasetId, investigationId)
+            && incoming().ownerId == existing().ownerId
+            && incoming().datasetId == existing().datasetId
+            && incoming().issueId == existing().issueId
+            && incoming().createdAt == existing().createdAt
+            && incoming().updatedAt == request.time
+            && parentDatasetOwned(userId, datasetId)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'whatHappened', 'whyFlagged', 'involvedRecords',
+              'supportingEvidence', 'possibleCauses', 'downstreamConsequences',
+              'nextChecks', 'factVsHypothesisNote', 'updatedAt'
+            ]);
+          allow delete: if isValidId(userId) && isValidId(datasetId) && isValidId(investigationId) && isOwner(userId);
+        }
+
+        match /corrections/{correctionId} {
+          allow get: if isValidId(userId) && isValidId(datasetId) && isValidId(correctionId) && isOwner(userId);
+          allow list: if isValidId(userId) && isValidId(datasetId) && isOwner(userId) && resource.data.ownerId == request.auth.uid;
+          allow create: if isValidId(userId) && isValidId(datasetId) && isValidId(correctionId) && isOwner(userId)
+            && isValidCorrectionAction(incoming(), userId, datasetId)
+            && incoming().createdAt == request.time
+            && incoming().updatedAt == request.time
+            && parentDatasetOwned(userId, datasetId);
+          allow update: if isValidId(userId) && isValidId(datasetId) && isValidId(correctionId) && isOwner(userId)
+            && isValidCorrectionAction(incoming(), userId, datasetId)
+            && incoming().ownerId == existing().ownerId
+            && incoming().datasetId == existing().datasetId
+            && incoming().issueId == existing().issueId
+            && incoming().createdAt == existing().createdAt
+            && incoming().updatedAt == request.time
+            && existing().reviewStatus == 'pending'
+            && incoming().reviewStatus in ['approved', 'rejected']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['reviewStatus', 'reviewerNote', 'updatedAt']);
+          allow delete: if isValidId(userId) && isValidId(datasetId) && isValidId(correctionId) && isOwner(userId);
+        }
+      }
+    }
+  }
+}
