@@ -125,24 +125,24 @@ export function IssueResolutionText({
   if (!metrics) return null;
   const state = metrics.resolutionState;
   if (state === 'resolved') {
-    return <span className="text-[11px] font-semibold text-emerald-700 whitespace-nowrap">Resolved</span>;
+    return <span className="text-xs font-semibold text-emerald-700 whitespace-nowrap">Resolved</span>;
   }
   if (state === 'partially_resolved') {
     const fixed = Math.max(0, metrics.originalAffectedRowCount - metrics.remainingAffectedRowCount);
     return (
-      <span className="text-[11px] font-semibold text-blue-700 whitespace-nowrap">
+      <span className="text-xs font-semibold text-blue-700 font-mono-tabular whitespace-nowrap">
         Partial ({fixed}/{metrics.originalAffectedRowCount} fixed)
       </span>
     );
   }
   if (state === 'manually_verified') {
-    return <span className="text-[11px] font-semibold text-slate-700 whitespace-nowrap">Manually Verified</span>;
+    return <span className="text-xs font-semibold text-blue-700 whitespace-nowrap">Manually Verified</span>;
   }
   if (state === 'rejected') {
-    return <span className="text-[11px] font-semibold text-red-700 whitespace-nowrap">Fixes Rejected</span>;
+    return <span className="text-xs font-semibold text-red-700 whitespace-nowrap">Fixes Rejected</span>;
   }
   if (state === 'dismissed') {
-    return <span className="text-[11px] font-medium text-slate-500 whitespace-nowrap">Dismissed</span>;
+    return <span className="text-xs font-medium text-slate-500 whitespace-nowrap">Dismissed</span>;
   }
   return null;
 }

@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { FileSpreadsheet, Link2, Upload, X, AlertTriangle, CheckCircle2 } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { AlertTriangle, CheckCircle2, FileSpreadsheet, Link2, Upload, X } from 'lucide-react';
 import { parseCsvContent } from '../engine/csvParser';
 import { detectJoinKey } from '../engine/detector';
 import type { ParsedTable } from '../types/datasentinel';
@@ -29,6 +29,15 @@ export function UploadModal({ isOpen, onClose, onAnalyze }: UploadModalProps) {
     const refSet = new Set(referenceTable.headers.map((h) => h.toLowerCase()));
     return primaryTable.headers.filter((h) => refSet.has(h.toLowerCase()));
   }, [primaryTable, referenceTable]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
@@ -102,11 +111,18 @@ export function UploadModal({ isOpen, onClose, onAnalyze }: UploadModalProps) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-[1px] flex items-center justify-center p-4">
+    <div
+      className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-[1px] flex items-center justify-center p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="upload-modal-title"
+    >
       <div className="bg-white border border-slate-200 rounded-lg max-w-3xl w-full max-h-[90vh] flex flex-col overflow-hidden shadow-lg">
         <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">
           <div>
-            <h2 className="text-base font-semibold text-slate-900">Upload Dataset for Profiling & Investigation</h2>
+            <h2 id="upload-modal-title" className="text-base font-semibold text-slate-900">
+              Upload Dataset for Profiling & Investigation
+            </h2>
             <p className="text-xs text-slate-500 mt-0.5">
               Drop a primary CSV dataset and optionally attach a companion master/reference CSV for cross-table checks.
             </p>
@@ -114,7 +130,7 @@ export function UploadModal({ isOpen, onClose, onAnalyze }: UploadModalProps) {
           <button
             type="button"
             onClick={onClose}
-            className="p-2 text-slate-500 hover:text-slate-800 rounded-md hover:bg-slate-100 cursor-pointer"
+            className="p-2 text-slate-500 hover:text-slate-800 rounded-md hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600/30 cursor-pointer"
             aria-label="Close upload dialog"
           >
             <X className="w-4 h-4" />
@@ -123,14 +139,17 @@ export function UploadModal({ isOpen, onClose, onAnalyze }: UploadModalProps) {
 
         <div className="p-6 overflow-y-auto space-y-5">
           {errorMsg && (
-            <div className="flex items-start gap-2.5 p-3 bg-red-50 border border-red-200 rounded-md text-xs text-red-800">
+            <div
+              role="alert"
+              className="flex items-start gap-2.5 p-3.5 bg-red-50 border border-red-200 rounded-md text-xs text-red-800"
+            >
               <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
               <span>{errorMsg}</span>
             </div>
           )}
 
           {warnings.length > 0 && (
-            <div className="p-3 bg-amber-50 border border-amber-200 rounded-md text-xs text-amber-800 space-y-1">
+            <div className="p-3.5 bg-amber-50 border border-amber-200 rounded-md text-xs text-amber-800 space-y-1">
               {warnings.map((w, i) => (
                 <div key={i}>{w}</div>
               ))}
@@ -147,7 +166,7 @@ export function UploadModal({ isOpen, onClose, onAnalyze }: UploadModalProps) {
             className={`border-2 border-dashed rounded-lg p-6 text-center transition-colors ${
               dragActive
                 ? 'border-blue-600 bg-blue-50/40'
-                : 'border-slate-300 bg-slate-50/60 hover:border-slate-400'
+                : 'border-slate-300 bg-slate-50/70 hover:border-slate-400'
             }`}
           >
             <Upload className="w-6 h-6 text-slate-500 mx-auto mb-2" />
@@ -157,7 +176,7 @@ export function UploadModal({ isOpen, onClose, onAnalyze }: UploadModalProps) {
             <p className="text-xs text-slate-500 mt-1">
               RFC-4180 CSV up to 15 MB · UTF-8 supported · Original data is never altered
             </p>
-            <label className="mt-3 inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 cursor-pointer">
+            <label className="mt-3 ds-btn-secondary">
               <FileSpreadsheet className="w-3.5 h-3.5" />
               {primaryTable ? 'Replace Primary CSV' : 'Choose Primary CSV'}
               <input
@@ -176,19 +195,19 @@ export function UploadModal({ isOpen, onClose, onAnalyze }: UploadModalProps) {
             <div className="space-y-4">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                  <label className="block text-xs font-medium text-slate-700 mb-1.5">
                     Workspace Dataset Name
                   </label>
                   <input
                     type="text"
                     value={datasetName}
                     onChange={(e) => setDatasetName(e.target.value)}
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+                    className="w-full px-3 py-2 text-xs ds-input"
                     placeholder="e.g. Q1 Customer Transactions"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                  <label className="block text-xs font-medium text-slate-700 mb-1.5">
                     Optional Companion Reference CSV (Master Table)
                   </label>
                   <div className="flex items-center gap-2">
@@ -214,7 +233,7 @@ export function UploadModal({ isOpen, onClose, onAnalyze }: UploadModalProps) {
                           setReferenceTable(null);
                           setSelectedJoinKey('');
                         }}
-                        className="px-2.5 py-2 text-xs text-slate-600 border border-slate-300 rounded-md hover:bg-slate-50 cursor-pointer"
+                        className="ds-btn-secondary"
                       >
                         Clear
                       </button>
@@ -224,11 +243,11 @@ export function UploadModal({ isOpen, onClose, onAnalyze }: UploadModalProps) {
               </div>
 
               {referenceTable && (
-                <div className="p-3 bg-slate-50 border border-slate-200 rounded-md flex flex-wrap items-center justify-between gap-3">
+                <div className="p-3.5 ds-inset flex flex-wrap items-center justify-between gap-3">
                   <div className="text-xs text-slate-700">
-                    <span className="font-semibold">Cross-Table Join Active</span>
+                    <span className="font-semibold text-slate-900">Cross-Table Join Active</span>
                     <span className="mx-2 text-slate-400">·</span>
-                    <span>
+                    <span className="font-mono-tabular">
                       {referenceTable.rows.length} reference rows loaded from {referenceTable.fileName}
                     </span>
                   </div>
@@ -237,21 +256,19 @@ export function UploadModal({ isOpen, onClose, onAnalyze }: UploadModalProps) {
                     <select
                       value={selectedJoinKey}
                       onChange={(e) => setSelectedJoinKey(e.target.value)}
-                      className="px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md"
+                      className="px-2.5 py-1.5 text-xs ds-input"
                     >
-                      {sharedHeaders.length > 0 ? (
-                        sharedHeaders.map((h) => (
-                          <option key={h} value={h}>
-                            {h}
-                          </option>
-                        ))
-                      ) : (
-                        primaryTable.headers.map((h) => (
-                          <option key={h} value={h}>
-                            {h}
-                          </option>
-                        ))
-                      )}
+                      {sharedHeaders.length > 0
+                        ? sharedHeaders.map((h) => (
+                            <option key={h} value={h}>
+                              {h}
+                            </option>
+                          ))
+                        : primaryTable.headers.map((h) => (
+                            <option key={h} value={h}>
+                              {h}
+                            </option>
+                          ))}
                     </select>
                   </div>
                 </div>
@@ -259,7 +276,7 @@ export function UploadModal({ isOpen, onClose, onAnalyze }: UploadModalProps) {
 
               <div>
                 <div className="flex items-center justify-between mb-2">
-                  <span className="text-xs font-medium text-slate-700">
+                  <span className="text-xs font-medium text-slate-700 font-mono-tabular">
                     Preview ({primaryTable.rows.length} rows · {primaryTable.headers.length} columns)
                   </span>
                   <span className="inline-flex items-center gap-1 text-xs text-emerald-700 font-medium">
@@ -280,7 +297,7 @@ export function UploadModal({ isOpen, onClose, onAnalyze }: UploadModalProps) {
                     </thead>
                     <tbody className="divide-y divide-slate-100 font-mono-tabular">
                       {primaryTable.rows.slice(0, 4).map((row, idx) => (
-                        <tr key={idx}>
+                        <tr key={idx} className="hover:bg-slate-50">
                           {primaryTable.headers.slice(0, 8).map((h) => (
                             <td key={h} className="px-3 py-1.5 text-slate-700 whitespace-nowrap max-w-[160px] truncate">
                               {row[h] || '—'}
@@ -300,7 +317,7 @@ export function UploadModal({ isOpen, onClose, onAnalyze }: UploadModalProps) {
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 cursor-pointer"
+            className="ds-btn-secondary"
           >
             Cancel
           </button>
@@ -308,7 +325,7 @@ export function UploadModal({ isOpen, onClose, onAnalyze }: UploadModalProps) {
             type="button"
             disabled={!primaryTable}
             onClick={handleSubmit}
-            className="px-4 py-2 text-xs font-medium text-white bg-blue-700 rounded-md hover:bg-blue-800 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+            className="ds-btn-primary"
           >
             Run Profiling & Detection
           </button>

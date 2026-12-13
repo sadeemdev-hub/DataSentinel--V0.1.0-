@@ -54,55 +54,58 @@ export function OverviewView({
     : [];
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {/* Bundled Demo Scenarios & Custom Upload Strip */}
-      <section className="bg-white border border-slate-200 rounded-lg p-5">
-        <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-200">
+      <section className="ds-card overflow-hidden">
+        <div className="ds-card-header flex flex-wrap items-center justify-between gap-4">
           <div>
             <h2 className="text-base font-semibold text-slate-900">
               Dataset Ingestion & Demo Scenarios
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Upload your own CSV (+ optional reference CSV) or launch a realistic multi-table scenario to inspect contextual anomalies.
+              Upload your own CSV (+ optional reference CSV) or launch a multi-table scenario to inspect contextual anomalies.
             </p>
           </div>
           <button
             type="button"
             onClick={onOpenUpload}
-            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-white bg-blue-700 rounded-md hover:bg-blue-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="ds-btn-primary"
           >
             <Upload className="w-3.5 h-3.5" />
             Upload Custom CSV
           </button>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 pt-4">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-px bg-slate-200">
           {BUNDLED_DATASETS.map((spec) => {
             const isActive = workspace?.name === spec.name;
             return (
               <button
                 key={spec.id}
                 type="button"
+                aria-pressed={isActive}
                 onClick={() => onLoadBundled(spec)}
-                className={`text-left p-4 rounded-md border transition-colors cursor-pointer ${
+                className={`text-left p-4 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600/40 ${
                   isActive
-                    ? 'border-blue-600 bg-blue-50/40'
-                    : 'border-slate-200 bg-slate-50/50 hover:border-slate-300 hover:bg-slate-50'
+                    ? 'bg-blue-50/60 border-t-2 border-t-blue-700'
+                    : 'bg-white hover:bg-slate-50 border-t-2 border-t-transparent'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2 mb-1.5">
                   <span className="text-sm font-semibold text-slate-900 truncate">{spec.name}</span>
-                  <ArrowRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                  <ArrowRight
+                    className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-blue-700' : 'text-slate-400'}`}
+                  />
                 </div>
                 <p className="text-xs text-slate-600 leading-relaxed mb-2.5">{spec.subtitle}</p>
-                <div className="flex items-center gap-2 text-[11px] text-slate-500 font-mono-tabular">
+                <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500 font-mono-tabular">
                   <span className="inline-flex items-center gap-1">
-                    <FileSpreadsheet className="w-3 h-3" />
+                    <FileSpreadsheet className="w-3 h-3 shrink-0" />
                     {spec.primaryFileName}
                   </span>
                   <span aria-hidden="true">·</span>
                   <span className="inline-flex items-center gap-1">
-                    <Link2 className="w-3 h-3" />
+                    <Link2 className="w-3 h-3 shrink-0" />
                     {spec.referenceFileName}
                   </span>
                 </div>
@@ -115,80 +118,85 @@ export function OverviewView({
       {workspace ? (
         <>
           {/* KPI Summary Strip */}
-          <section className="grid grid-cols-2 lg:grid-cols-5 bg-white border border-slate-200 rounded-lg divide-y lg:divide-y-0 lg:divide-x divide-slate-200">
-            <div className="p-5">
-              <div className="text-xs text-slate-500 font-medium">Current Quality Score</div>
-              <div className="mt-1.5 flex items-baseline gap-2.5">
-                <span className="text-2xl font-bold text-slate-900 font-mono-tabular">
-                  {workspace.scorecard.overallScore.toFixed(1)}
-                </span>
-                <span className="text-xs text-slate-400 font-mono-tabular">/ 100</span>
-                <ScoreBandLabel score={workspace.scorecard.overallScore} />
-              </div>
-              <div className="mt-1 text-[11px] text-slate-600 font-mono-tabular">
-                Projected: <strong className="text-blue-700">{workspace.scorecard.projectedScore.toFixed(1)}</strong>
-                {' · '}
-                Verified: <strong className="text-emerald-700">{workspace.scorecard.verifiedScore.toFixed(1)}</strong>
-              </div>
-              {workspace.scorecard.assessedWeightRatio < 1 && (
-                <div className="mt-1 text-[11px] text-amber-700 font-mono-tabular">
-                  Assessed coverage: {Math.round(workspace.scorecard.assessedWeightRatio * 100)}% of weights
+          <section className="ds-card overflow-hidden">
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-px bg-slate-200">
+              <div className="bg-white p-5 sm:col-span-2 xl:col-span-1">
+                <div className="text-xs text-slate-500 font-medium">Current Quality Score</div>
+                <div className="mt-1.5 flex items-baseline gap-2.5">
+                  <span className="text-2xl font-bold text-slate-900 font-mono-tabular">
+                    {workspace.scorecard.overallScore.toFixed(1)}
+                  </span>
+                  <span className="text-xs text-slate-400 font-mono-tabular">/ 100</span>
+                  <ScoreBandLabel score={workspace.scorecard.overallScore} />
                 </div>
-              )}
-            </div>
+                <div className="mt-1.5 text-[11px] text-slate-600 font-mono-tabular">
+                  Projected:{' '}
+                  <strong className="text-blue-700">{workspace.scorecard.projectedScore.toFixed(1)}</strong>
+                  {' · '}
+                  Verified:{' '}
+                  <strong className="text-emerald-700">{workspace.scorecard.verifiedScore.toFixed(1)}</strong>
+                </div>
+                {workspace.scorecard.assessedWeightRatio < 1 && (
+                  <div className="mt-1 text-[11px] text-amber-700 font-mono-tabular">
+                    Assessed coverage: {Math.round(workspace.scorecard.assessedWeightRatio * 100)}% of weights
+                  </div>
+                )}
+              </div>
 
-            <div className="p-5">
-              <div className="text-xs text-slate-500 font-medium">Records Profiled</div>
-              <div className="mt-1.5 text-2xl font-bold text-slate-900 font-mono-tabular">
-                {workspace.primaryTable.rows.length.toLocaleString()}
+              <div className="bg-white p-5">
+                <div className="text-xs text-slate-500 font-medium">Records Profiled</div>
+                <div className="mt-1.5 text-2xl font-bold text-slate-900 font-mono-tabular">
+                  {workspace.primaryTable.rows.length.toLocaleString()}
+                </div>
+                <div className="mt-1.5 text-xs text-slate-500">
+                  <span className="font-mono-tabular">{workspace.primaryTable.headers.length}</span> columns
+                  {workspace.referenceTable ? ` · Joined on ${workspace.joinKey}` : ''}
+                </div>
               </div>
-              <div className="mt-1 text-xs text-slate-500">
-                {workspace.primaryTable.headers.length} columns
-                {workspace.referenceTable ? ` · Joined on ${workspace.joinKey}` : ''}
-              </div>
-            </div>
 
-            <div className="p-5">
-              <div className="text-xs text-slate-500 font-medium">Verified Failures</div>
-              <div className="mt-1.5 text-2xl font-bold text-red-700 font-mono-tabular">
-                {verifiedFailures.length}
+              <div className="bg-white p-5">
+                <div className="text-xs text-slate-500 font-medium">Verified Failures</div>
+                <div className="mt-1.5 text-2xl font-bold text-red-700 font-mono-tabular">
+                  {verifiedFailures.length}
+                </div>
+                <div className="mt-1.5 text-xs text-slate-500">
+                  <span className="font-mono-tabular">
+                    {verifiedFailures.filter((i) => i.severity === 'critical').length}
+                  </span>{' '}
+                  critical severity
+                </div>
               </div>
-              <div className="mt-1 text-xs text-slate-500">
-                {verifiedFailures.filter((i) => i.severity === 'critical').length} critical severity
-              </div>
-            </div>
 
-            <div className="p-5">
-              <div className="text-xs text-slate-500 font-medium">Statistical Anomalies</div>
-              <div className="mt-1.5 text-2xl font-bold text-amber-700 font-mono-tabular">
-                {anomalies.length}
+              <div className="bg-white p-5">
+                <div className="text-xs text-slate-500 font-medium">Statistical Anomalies</div>
+                <div className="mt-1.5 text-2xl font-bold text-amber-700 font-mono-tabular">
+                  {anomalies.length}
+                </div>
+                <div className="mt-1.5 text-xs text-slate-500">Require context investigation</div>
               </div>
-              <div className="mt-1 text-xs text-slate-500">
-                Require context investigation
-              </div>
-            </div>
 
-            <div className="p-5">
-              <div className="text-xs text-slate-500 font-medium">Pending Review</div>
-              <div className="mt-1.5 text-2xl font-bold text-slate-900 font-mono-tabular">
-                {pendingCorrections}
-              </div>
-              <div className="mt-1">
-                <button
-                  type="button"
-                  onClick={() => onNavigate('review')}
-                  className="text-xs font-medium text-blue-700 hover:underline cursor-pointer"
-                >
-                  Open Correction Queue
-                </button>
+              <div className="bg-white p-5">
+                <div className="text-xs text-slate-500 font-medium">Pending Review</div>
+                <div className="mt-1.5 text-2xl font-bold text-slate-900 font-mono-tabular">
+                  {pendingCorrections}
+                </div>
+                <div className="mt-1.5">
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('review')}
+                    className="text-xs font-medium text-blue-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600/30 rounded cursor-pointer"
+                  >
+                    Open Correction Queue
+                  </button>
+                </div>
               </div>
             </div>
           </section>
 
           {/* 5 Quality Dimensions + Priority Findings */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            <section className="lg:col-span-5 bg-white border border-slate-200 rounded-lg p-5">
-              <div className="flex items-center justify-between mb-4">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            <section className="lg:col-span-5 ds-card overflow-hidden">
+              <div className="ds-card-header flex items-center justify-between gap-3">
                 <div>
                   <h3 className="text-sm font-semibold text-slate-900">Quality Dimensions</h3>
                   <p className="text-xs text-slate-500 mt-0.5">
@@ -198,13 +206,13 @@ export function OverviewView({
                 <button
                   type="button"
                   onClick={() => onNavigate('analysis')}
-                  className="text-xs font-medium text-blue-700 hover:underline whitespace-nowrap cursor-pointer"
+                  className="text-xs font-medium text-blue-700 hover:underline whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600/30 rounded cursor-pointer"
                 >
                   View Formula
                 </button>
               </div>
 
-              <div className="space-y-3.5">
+              <div className="p-5 space-y-3.5">
                 {[
                   {
                     label: 'Completeness',
@@ -243,7 +251,8 @@ export function OverviewView({
                     <div key={dim.label}>
                       <div className="flex items-center justify-between text-xs mb-1">
                         <span className="font-medium text-slate-700">
-                          {dim.label} <span className="text-slate-400">({dim.weight})</span>
+                          {dim.label}{' '}
+                          <span className="text-slate-400 font-mono-tabular">({dim.weight})</span>
                         </span>
                         {scoreVal !== null && scoreVal !== undefined ? (
                           <span className="font-mono-tabular font-semibold text-slate-900">
@@ -272,7 +281,7 @@ export function OverviewView({
                         )}
                       </div>
                       {scoreVal === null && dim.assessment?.reason && (
-                        <div className="text-[11px] text-slate-500 mt-0.5 leading-snug">
+                        <div className="text-[11px] text-slate-500 mt-1 leading-snug">
                           {dim.assessment.reason}
                         </div>
                       )}
@@ -282,18 +291,20 @@ export function OverviewView({
               </div>
             </section>
 
-            <section className="lg:col-span-7 bg-white border border-slate-200 rounded-lg overflow-hidden">
-              <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200">
+            <section className="lg:col-span-7 ds-card overflow-hidden">
+              <div className="ds-card-header flex items-center justify-between gap-3">
                 <div>
-                  <h3 className="text-sm font-semibold text-slate-900">Priority Findings for Investigation</h3>
+                  <h3 className="text-sm font-semibold text-slate-900">
+                    Priority Findings for Investigation
+                  </h3>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Select any finding to inspect related records and run Gemini root-cause analysis
+                    Select any finding to inspect related records and run root-cause analysis
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => onNavigate('investigation')}
-                  className="text-xs font-medium text-blue-700 hover:underline whitespace-nowrap cursor-pointer"
+                  className="text-xs font-medium text-blue-700 hover:underline whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600/30 rounded cursor-pointer"
                 >
                   All Findings ({workspace.issues.length})
                 </button>
@@ -313,10 +324,10 @@ export function OverviewView({
                         onSelectIssue(issue.id);
                         onNavigate('investigation');
                       }}
-                      className="w-full text-left px-5 py-3 hover:bg-slate-50 transition-colors flex items-center justify-between gap-4 cursor-pointer"
+                      className="w-full text-left px-5 py-3 hover:bg-slate-50 transition-colors flex items-center justify-between gap-4 cursor-pointer focus-visible:outline-none focus-visible:bg-blue-50/50"
                     >
                       <div className="min-w-0">
-                        <div className="flex items-center gap-2 text-xs text-slate-500 mb-0.5">
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 mb-0.5">
                           <span className="font-mono-tabular font-semibold text-slate-700">
                             {issue.issueCode}
                           </span>
@@ -327,9 +338,9 @@ export function OverviewView({
                         </div>
                         <div className="text-sm font-medium text-slate-900 truncate">{issue.title}</div>
                       </div>
-                      <div className="flex items-center gap-4 shrink-0">
+                      <div className="flex items-center gap-3.5 shrink-0">
                         <IssueResolutionText metrics={workspace.scorecard.issueResolutions[issue.id]} />
-                        <span className="text-xs text-slate-500 font-mono-tabular">
+                        <span className="text-xs text-slate-500 font-mono-tabular whitespace-nowrap">
                           {issue.affectedRowCount} row(s)
                         </span>
                         <SeverityText severity={issue.severity} />
@@ -342,7 +353,7 @@ export function OverviewView({
           </div>
         </>
       ) : (
-        <section className="bg-white border border-slate-200 rounded-lg p-10 text-center">
+        <section className="ds-card p-10 text-center">
           <Database className="w-8 h-8 text-slate-400 mx-auto mb-3" />
           <h3 className="text-base font-semibold text-slate-900">No Active Dataset Selected</h3>
           <p className="text-sm text-slate-500 max-w-md mx-auto mt-1 mb-4">
@@ -352,8 +363,8 @@ export function OverviewView({
       )}
 
       {/* Dataset History Table */}
-      <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-        <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+      <section className="ds-card overflow-hidden">
+        <div className="ds-card-header flex items-center justify-between">
           <div>
             <h3 className="text-sm font-semibold text-slate-900">Dataset Analysis History</h3>
             <p className="text-xs text-slate-500 mt-0.5">
@@ -362,7 +373,7 @@ export function OverviewView({
           </div>
         </div>
         {history.length === 0 ? (
-          <div className="p-6 text-xs text-slate-500 text-center">
+          <div className="p-8 text-xs text-slate-500 text-center">
             Your analyzed datasets will appear here automatically.
           </div>
         ) : (
@@ -381,34 +392,36 @@ export function OverviewView({
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {history.map((item) => (
-                  <tr key={`${item.source}_${item.id}`} className="hover:bg-slate-50">
-                    <td className="px-5 py-3">
+                  <tr key={`${item.source}_${item.id}`} className="hover:bg-slate-50 transition-colors">
+                    <td className="px-5 py-2.5">
                       <div className="font-medium text-slate-900">{item.name}</div>
                       <div className="text-[11px] text-slate-500">
-                        {item.referenceName ? `Joined with ${item.referenceName} (${item.joinKey})` : 'Single table'}
+                        {item.referenceName
+                          ? `Joined with ${item.referenceName} (${item.joinKey})`
+                          : 'Single table'}
                       </div>
                     </td>
-                    <td className="px-4 py-3 text-slate-600">
+                    <td className="px-4 py-2.5 text-slate-600 whitespace-nowrap">
                       {item.source === 'cloud' ? 'Cloud Firestore' : 'Demo Session'}
                     </td>
-                    <td className="px-4 py-3 text-right font-mono-tabular text-slate-700">
+                    <td className="px-4 py-2.5 text-right font-mono-tabular text-slate-700">
                       {item.rowCount.toLocaleString()}
                     </td>
-                    <td className="px-4 py-3 text-right font-mono-tabular font-semibold text-slate-900">
+                    <td className="px-4 py-2.5 text-right font-mono-tabular font-semibold text-slate-900">
                       {item.overallScore.toFixed(1)}
                     </td>
-                    <td className="px-4 py-3 text-right font-mono-tabular text-slate-700">
+                    <td className="px-4 py-2.5 text-right font-mono-tabular text-slate-700">
                       {item.issueCount}
                     </td>
-                    <td className="px-4 py-3 text-right font-mono-tabular text-emerald-700">
+                    <td className="px-4 py-2.5 text-right font-mono-tabular text-emerald-700">
                       {item.resolvedCount}
                     </td>
-                    <td className="px-5 py-3 text-right whitespace-nowrap">
+                    <td className="px-5 py-2.5 text-right whitespace-nowrap">
                       {item.source === 'local' && (
                         <button
                           type="button"
                           onClick={() => onSelectLocalDataset(item.id)}
-                          className="text-blue-700 font-medium hover:underline mr-3 cursor-pointer"
+                          className="text-blue-700 font-medium hover:underline mr-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600/30 rounded cursor-pointer"
                         >
                           Open
                         </button>
@@ -416,7 +429,7 @@ export function OverviewView({
                       <button
                         type="button"
                         onClick={() => onDeleteHistory(item)}
-                        className="text-slate-400 hover:text-red-600 p-1 cursor-pointer"
+                        className="text-slate-400 hover:text-red-600 p-1 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600/30 cursor-pointer"
                         aria-label={`Remove ${item.name}`}
                       >
                         <Trash2 className="w-3.5 h-3.5 inline" />

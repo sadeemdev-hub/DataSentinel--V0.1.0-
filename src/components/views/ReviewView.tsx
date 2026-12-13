@@ -1,11 +1,20 @@
 import { useMemo, useState } from 'react';
-import { AlertTriangle, Check, CheckCheck, CheckCircle2, Loader2, RefreshCw, X } from 'lucide-react';
+import {
+  AlertTriangle,
+  Check,
+  CheckCheck,
+  CheckCircle2,
+  Loader2,
+  RefreshCw,
+  X,
+} from 'lucide-react';
 import { getCorrectionDisposition, isManualVerificationValue } from '../../engine/transformer';
 import type {
   ActionOutcome,
   CorrectionRecommendation,
   DatasetWorkspace,
   ReviewStatus,
+  WorkspacePage,
 } from '../../types/datasentinel';
 import { CorrectionDispositionText } from '../SeverityLabel';
 
@@ -14,6 +23,7 @@ interface ReviewViewProps {
   onReviewCorrection: (correctionId: string, status: ReviewStatus, note?: string) => Promise<ActionOutcome>;
   onApproveHighConfidence: () => Promise<ActionOutcome>;
   onRetryCorrectionSync: (correctionIds: string[]) => Promise<ActionOutcome>;
+  onNavigate?: (page: WorkspacePage) => void;
 }
 
 interface ReviewFeedbackState {
@@ -28,6 +38,7 @@ export function ReviewView({
   onReviewCorrection,
   onApproveHighConfidence,
   onRetryCorrectionSync,
+  onNavigate,
 }: ReviewViewProps) {
   const [statusFilter, setStatusFilter] = useState<'all' | ReviewStatus>('all');
   const [notes, setNotes] = useState<Record<string, string>>({});
@@ -75,8 +86,12 @@ export function ReviewView({
   }, [workspace.corrections]);
 
   const confidenceText = (c: CorrectionRecommendation['confidence']) => {
-    if (c === 'high') return <span className="text-xs font-semibold text-emerald-700">High Confidence</span>;
-    if (c === 'medium') return <span className="text-xs font-medium text-blue-700">Medium Confidence</span>;
+    if (c === 'high') {
+      return <span className="text-xs font-semibold text-emerald-700">High Confidence</span>;
+    }
+    if (c === 'medium') {
+      return <span className="text-xs font-medium text-blue-700">Medium Confidence</span>;
+    }
     return <span className="text-xs font-semibold text-amber-700">Manual Verification</span>;
   };
 
@@ -160,7 +175,7 @@ export function ReviewView({
   return (
     <div className="space-y-5">
       {/* Review Summary & Controls */}
-      <section className="bg-white border border-slate-200 rounded-lg p-5 flex flex-wrap items-center justify-between gap-4">
+      <section className="ds-card p-5 flex flex-wrap items-center justify-between gap-4">
         <div>
           <h2 className="text-base font-semibold text-slate-900">
             Human-in-the-Loop Correction Review
@@ -168,31 +183,32 @@ export function ReviewView({
           <p className="text-xs text-slate-500 mt-0.5">
             Original uploaded data is preserved untouched. Approved corrections are staged into a non-destructive export patch.
           </p>
-          <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600 mt-2 font-mono-tabular">
+          <div className="flex flex-wrap items-center gap-2.5 text-xs text-slate-600 mt-2.5 font-mono-tabular">
             <span>Pending: {counts.pending}</span>
-            <span aria-hidden="true">·</span>
+            <span aria-hidden="true" className="text-slate-300">·</span>
             <span className="text-emerald-700 font-semibold">Approved Fixes: {counts.approvedFixes}</span>
-            <span aria-hidden="true">·</span>
+            <span aria-hidden="true" className="text-slate-300">·</span>
             <span className="text-blue-700 font-semibold">Manually Verified: {counts.manuallyVerified}</span>
-            <span aria-hidden="true">·</span>
+            <span aria-hidden="true" className="text-slate-300">·</span>
             <span className="text-red-700">Rejected: {counts.rejected}</span>
-            <span aria-hidden="true">·</span>
+            <span aria-hidden="true" className="text-slate-300">·</span>
             <span>
               Current {workspace.scorecard.overallScore.toFixed(1)} · Projected{' '}
-              <strong className="text-blue-700">{workspace.scorecard.projectedScore.toFixed(1)}</strong> · Verified Export{' '}
+              <strong className="text-blue-700">{workspace.scorecard.projectedScore.toFixed(1)}</strong>{' '}
+              · Verified Export{' '}
               <strong className="text-emerald-700">{workspace.scorecard.verifiedScore.toFixed(1)}</strong>
             </span>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-md">
+          <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-md">
             {(['all', 'pending', 'approved', 'rejected'] as const).map((tab) => (
               <button
                 key={tab}
                 type="button"
                 onClick={() => setStatusFilter(tab)}
-                className={`px-3 py-1.5 text-xs font-medium rounded-sm capitalize transition-colors whitespace-nowrap cursor-pointer ${
+                className={`px-3 py-1.5 text-xs font-medium rounded-sm capitalize transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600/30 ${
                   statusFilter === tab
                     ? 'bg-white text-slate-900 shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
@@ -208,7 +224,7 @@ export function ReviewView({
               type="button"
               disabled={batchSaving || savingId !== null}
               onClick={() => void handleBatchApprove()}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-blue-700 rounded-md hover:bg-blue-800 disabled:opacity-50 whitespace-nowrap cursor-pointer"
+              className="ds-btn-primary"
             >
               {batchSaving ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -253,7 +269,7 @@ export function ReviewView({
               type="button"
               disabled={retryingSync}
               onClick={() => void handleRetrySync(feedback.retryIds!)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-white border border-amber-300 text-amber-900 rounded-md hover:bg-amber-100 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+              className="ds-btn-secondary"
             >
               {retryingSync ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -267,10 +283,23 @@ export function ReviewView({
       )}
 
       {/* Recommendations Queue */}
-      <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+      <section className="ds-card overflow-hidden">
         {filtered.length === 0 ? (
-          <div className="p-10 text-center text-xs text-slate-500">
-            No correction recommendations match the selected status filter.
+          <div className="p-10 text-center space-y-3">
+            <p className="text-xs text-slate-500">
+              {workspace.corrections.length === 0
+                ? 'No deterministic or AI-proposed corrections have been generated for this dataset yet.'
+                : 'No correction recommendations match the selected status filter.'}
+            </p>
+            {workspace.corrections.length === 0 && onNavigate && (
+              <button
+                type="button"
+                onClick={() => onNavigate('investigation')}
+                className="ds-btn-secondary"
+              >
+                Open Issue Investigation
+              </button>
+            )}
           </div>
         ) : (
           <div className="divide-y divide-slate-200">
@@ -278,44 +307,48 @@ export function ReviewView({
               const isManual = isManualVerificationValue(item.proposedValue);
               const isRowSaving = savingId === item.id;
               return (
-                <div key={item.id} className="p-5 space-y-3">
+                <div key={item.id} className="p-5 space-y-3.5">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
                       <span className="font-mono-tabular font-semibold text-slate-800">
                         {item.issueCode}
                       </span>
-                      <span aria-hidden="true">·</span>
+                      <span aria-hidden="true" className="text-slate-300">·</span>
                       <span className="font-mono-tabular">Row {item.rowIndex + 1}</span>
-                      <span aria-hidden="true">·</span>
+                      <span aria-hidden="true" className="text-slate-300">·</span>
                       <span className="font-mono-tabular font-medium text-slate-800">
                         {item.columnName}
                       </span>
-                      <span aria-hidden="true">·</span>
+                      <span aria-hidden="true" className="text-slate-300">·</span>
                       {confidenceText(item.confidence)}
-                      <span aria-hidden="true">·</span>
-                      <span>{item.source === 'ai_investigation' ? 'AI Suggested' : 'Deterministic Rule'}</span>
+                      <span aria-hidden="true" className="text-slate-300">·</span>
+                      <span>
+                        {item.source === 'ai_investigation' ? 'AI Suggested' : 'Deterministic Rule'}
+                      </span>
                     </div>
 
                     <CorrectionDispositionText disposition={getCorrectionDisposition(item)} />
                   </div>
 
                   {/* Original vs Proposed Value Diff */}
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-                    <div className="p-3 bg-red-50/40 border border-red-200/80 rounded-md">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-px bg-slate-200 rounded-md overflow-hidden text-xs">
+                    <div className="p-3 bg-red-50/45">
                       <div className="text-[11px] font-medium text-red-700 mb-1">Original Value</div>
                       <div className="font-mono-tabular text-slate-900 break-all">
                         {item.originalValue || '(blank)'}
                       </div>
                     </div>
-                    <div className="p-3 bg-emerald-50/40 border border-emerald-200/80 rounded-md">
-                      <div className="text-[11px] font-medium text-emerald-800 mb-1">Proposed Value</div>
+                    <div className="p-3 bg-emerald-50/45">
+                      <div className="text-[11px] font-medium text-emerald-800 mb-1">
+                        Proposed Value
+                      </div>
                       <div className="font-mono-tabular text-slate-900 font-semibold break-all">
                         {item.proposedValue}
                       </div>
                     </div>
                   </div>
 
-                  <div className="text-xs text-slate-700 space-y-1">
+                  <div className="text-xs text-slate-700 space-y-1 leading-relaxed">
                     <div>
                       <span className="font-semibold text-slate-900">Reason: </span>
                       {item.reason}
@@ -337,7 +370,7 @@ export function ReviewView({
                           ? 'Optional audit note...'
                           : item.reviewerNote || 'No audit note recorded'
                       }
-                      className="flex-1 min-w-[220px] px-3 py-1.5 text-xs border border-slate-300 rounded-md disabled:bg-slate-50 disabled:text-slate-500"
+                      className="flex-1 min-w-[220px] px-3 py-2 text-xs ds-input disabled:bg-slate-50 disabled:text-slate-500"
                     />
 
                     {item.reviewStatus === 'pending' && (
@@ -348,7 +381,7 @@ export function ReviewView({
                           onClick={() =>
                             void handleSingleReview(item.id, 'rejected', notes[item.id] || '')
                           }
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-red-700 bg-white border border-red-300 rounded-md hover:bg-red-50 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                          className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-red-700 bg-white border border-red-300 rounded-md hover:bg-red-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-600/30 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
                         >
                           {isRowSaving ? (
                             <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -364,7 +397,7 @@ export function ReviewView({
                             onClick={() =>
                               void handleSingleReview(item.id, 'approved', notes[item.id] || '')
                             }
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-emerald-700 rounded-md hover:bg-emerald-800 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-white bg-emerald-700 rounded-md hover:bg-emerald-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600/40 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
                           >
                             {isRowSaving ? (
                               <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -385,7 +418,7 @@ export function ReviewView({
                                 notes[item.id] || 'Verified manually with record owner'
                               )
                             }
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-slate-800 rounded-md hover:bg-slate-900 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-white bg-slate-800 rounded-md hover:bg-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-700/40 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
                           >
                             {isRowSaving ? (
                               <Loader2 className="w-3.5 h-3.5 animate-spin" />

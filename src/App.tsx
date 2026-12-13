@@ -769,131 +769,146 @@ function AppShell() {
   const currentPageMeta = NAV_ITEMS.find((n) => n.id === activePage);
   const pendingCount = workspace?.corrections.filter((c) => c.reviewStatus === 'pending').length || 0;
 
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileMenuOpen(false);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [mobileMenuOpen]);
+
+  const renderSidebarNav = (closeMobileAfterSelect: boolean) => (
+    <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto" aria-label="Workspace navigation">
+      {NAV_ITEMS.map((item) => {
+        const Icon = item.icon;
+        const isActive = activePage === item.id;
+        let countHint: number | null = null;
+        if (item.id === 'investigation' && workspace) countHint = workspace.issues.length;
+        if (item.id === 'review' && workspace) countHint = pendingCount;
+
+        return (
+          <button
+            key={item.id}
+            type="button"
+            aria-current={isActive ? 'page' : undefined}
+            onClick={() => {
+              setActivePage(item.id);
+              if (closeMobileAfterSelect) setMobileMenuOpen(false);
+            }}
+            className={`w-full flex items-center justify-between px-3 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600/30 ${
+              isActive
+                ? 'bg-blue-50 text-blue-800 font-semibold'
+                : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+            }`}
+          >
+            <span className="inline-flex items-center gap-2.5">
+              <Icon className="w-4 h-4 shrink-0" />
+              {item.label}
+            </span>
+            {countHint !== null && (
+              <span
+                className={`font-mono-tabular text-[11px] ${
+                  isActive ? 'text-blue-700 font-semibold' : 'text-slate-500'
+                }`}
+              >
+                {countHint}
+              </span>
+            )}
+          </button>
+        );
+      })}
+    </nav>
+  );
+
+  const renderSidebarAccount = () => (
+    <div className="p-4 border-t border-slate-200 space-y-3">
+      {user ? (
+        <div className="space-y-2.5">
+          <div className="text-xs">
+            <div className="font-semibold text-slate-900 truncate">
+              {user.displayName || 'Signed-in Analyst'}
+            </div>
+            <div className="text-[11px] text-slate-500 truncate">{user.email}</div>
+            <div className="text-[11px] text-emerald-700 font-medium mt-0.5">
+              Cloud Firestore Sync Active
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => void signOutUser()}
+            className="w-full ds-btn-secondary"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            Sign Out
+          </button>
+        </div>
+      ) : (
+        <div className="space-y-2.5">
+          <div className="text-xs">
+            <div className="font-semibold text-slate-900">Demo Mode Active</div>
+            <div className="text-[11px] text-slate-500 leading-snug mt-0.5">
+              Sign in with Google to save dataset audits and reviews to Cloud Firestore.
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => void handleGoogleSignIn()}
+            className="w-full ds-btn-secondary"
+          >
+            <LogIn className="w-3.5 h-3.5" />
+            Sign in with Google
+          </button>
+        </div>
+      )}
+      {authNotice && (
+        <div className="text-[11px] text-amber-700 leading-snug">{authNotice}</div>
+      )}
+    </div>
+  );
+
   return (
     <div className="min-h-screen flex bg-slate-50 text-slate-900">
       {/* Desktop Sidebar */}
       <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 bg-white border-r border-slate-200 z-30">
-        <div className="h-14 px-5 flex items-center border-b border-slate-200">
+        <div className="h-14 px-5 flex items-center justify-between border-b border-slate-200">
           <span className="font-display text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap">
             DataSentinel
           </span>
         </div>
 
-        <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto" aria-label="Workspace navigation">
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const isActive = activePage === item.id;
-            let countHint: number | null = null;
-            if (item.id === 'investigation' && workspace) countHint = workspace.issues.length;
-            if (item.id === 'review' && workspace) countHint = pendingCount;
-
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setActivePage(item.id)}
-                className={`w-full flex items-center justify-between px-3 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
-                  isActive
-                    ? 'bg-blue-50 text-blue-800 font-semibold'
-                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-                }`}
-              >
-                <span className="inline-flex items-center gap-2.5">
-                  <Icon className="w-4 h-4 shrink-0" />
-                  {item.label}
-                </span>
-                {countHint !== null && (
-                  <span className="font-mono-tabular text-[11px] text-slate-500">
-                    {countHint}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </nav>
-
-        <div className="p-4 border-t border-slate-200 space-y-3">
-          {user ? (
-            <div className="space-y-2">
-              <div className="text-xs">
-                <div className="font-semibold text-slate-900 truncate">
-                  {user.displayName || 'Signed-in Analyst'}
-                </div>
-                <div className="text-[11px] text-slate-500 truncate">{user.email}</div>
-                <div className="text-[11px] text-emerald-700 font-medium mt-0.5">
-                  Cloud Firestore Sync Active
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => void signOutUser()}
-                className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 rounded-md hover:bg-slate-200 cursor-pointer"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-                Sign Out
-              </button>
-            </div>
-          ) : (
-            <div className="space-y-2">
-              <div className="text-xs">
-                <div className="font-semibold text-slate-900">Demo Mode Active</div>
-                <div className="text-[11px] text-slate-500 leading-snug mt-0.5">
-                  Sign in with Google to save dataset audits and reviews to Cloud Firestore.
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => void handleGoogleSignIn()}
-                className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-800 bg-white border border-slate-300 rounded-md hover:bg-slate-50 cursor-pointer"
-              >
-                <LogIn className="w-3.5 h-3.5" />
-                Sign in with Google
-              </button>
-            </div>
-          )}
-          {authNotice && (
-            <div className="text-[11px] text-amber-700 leading-snug">{authNotice}</div>
-          )}
-        </div>
+        {renderSidebarNav(false)}
+        {renderSidebarAccount()}
       </aside>
 
       {/* Mobile Navigation Drawer */}
       {mobileMenuOpen && (
-        <div className="fixed inset-0 z-40 lg:hidden flex">
-          <div className="fixed inset-0 bg-slate-900/40" onClick={() => setMobileMenuOpen(false)} />
-          <div className="relative w-64 max-w-full bg-white h-full border-r border-slate-200 flex flex-col z-50">
+        <div
+          className="fixed inset-0 z-40 lg:hidden flex"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Mobile workspace navigation"
+        >
+          <div
+            className="fixed inset-0 bg-slate-900/40 backdrop-blur-[1px]"
+            onClick={() => setMobileMenuOpen(false)}
+          />
+          <div className="relative w-64 max-w-[85vw] bg-white h-full border-r border-slate-200 flex flex-col z-50">
             <div className="h-14 px-4 flex items-center justify-between border-b border-slate-200">
-              <span className="font-display text-lg font-bold text-slate-900">DataSentinel</span>
+              <span className="font-display text-lg font-bold tracking-tight text-slate-900">
+                DataSentinel
+              </span>
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(false)}
-                className="p-2 text-slate-500"
+                className="p-2 text-slate-500 hover:text-slate-900 rounded-md hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600/30 cursor-pointer"
                 aria-label="Close menu"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <nav className="flex-1 p-3 space-y-1">
-              {NAV_ITEMS.map((item) => {
-                const Icon = item.icon;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => {
-                      setActivePage(item.id);
-                      setMobileMenuOpen(false);
-                    }}
-                    className={`w-full flex items-center gap-2.5 px-3 py-2.5 text-xs font-medium rounded-md ${
-                      activePage === item.id ? 'bg-blue-50 text-blue-800 font-semibold' : 'text-slate-700'
-                    }`}
-                  >
-                    <Icon className="w-4 h-4" />
-                    {item.label}
-                  </button>
-                );
-              })}
-            </nav>
+            {renderSidebarNav(true)}
+            {renderSidebarAccount()}
           </div>
         </div>
       )}
@@ -905,19 +920,19 @@ function AppShell() {
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
-              className="lg:hidden p-2 -ml-2 text-slate-600 hover:text-slate-900"
+              className="lg:hidden p-2 -ml-2 text-slate-600 hover:text-slate-900 rounded-md hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600/30 cursor-pointer"
               aria-label="Open navigation"
             >
               <Menu className="w-5 h-5" />
             </button>
             <div className="flex items-center gap-2 text-xs text-slate-500 min-w-0 truncate">
-              <span className="font-medium text-slate-900 whitespace-nowrap">
+              <span className="font-semibold text-slate-900 whitespace-nowrap">
                 {currentPageMeta?.label}
               </span>
               {workspace && (
                 <>
-                  <span aria-hidden="true">/</span>
-                  <span className="truncate">{workspace.name}</span>
+                  <span aria-hidden="true" className="text-slate-300">/</span>
+                  <span className="truncate text-slate-600">{workspace.name}</span>
                 </>
               )}
             </div>
@@ -926,14 +941,14 @@ function AppShell() {
           <button
             type="button"
             onClick={() => setUploadOpen(true)}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-blue-700 rounded-md hover:bg-blue-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="ds-btn-primary"
           >
             <Upload className="w-3.5 h-3.5" />
             Upload CSV
           </button>
         </header>
 
-        <main className="flex-1 p-4 lg:p-8 max-w-[1440px] w-full mx-auto space-y-4">
+        <main className="flex-1 p-4 lg:p-8 max-w-[1440px] w-full mx-auto space-y-5">
           {workspaceNotice && (
             <div
               role="status"
@@ -972,14 +987,14 @@ function AppShell() {
           )}
 
           {activePage !== 'overview' && !workspace && (
-            <div className="bg-white border border-slate-200 rounded-lg p-10 text-center">
-              <p className="text-sm text-slate-600 mb-3">
+            <div className="ds-card p-10 text-center">
+              <p className="text-sm text-slate-600 mb-4">
                 Upload a CSV or select a demo dataset from Overview to view this module.
               </p>
               <button
                 type="button"
                 onClick={() => setActivePage('overview')}
-                className="px-4 py-2 text-xs font-medium text-white bg-blue-700 rounded-md cursor-pointer"
+                className="ds-btn-primary"
               >
                 Go to Overview
               </button>
@@ -1014,6 +1029,7 @@ function AppShell() {
               onReviewCorrection={handleReviewCorrection}
               onApproveHighConfidence={handleApproveHighConfidence}
               onRetryCorrectionSync={handleRetryCorrectionSync}
+              onNavigate={setActivePage}
             />
           )}
 
@@ -1025,6 +1041,7 @@ function AppShell() {
                 setWorkspace(updated);
                 persistLocal(updated);
               }}
+              onNavigate={setActivePage}
             />
           )}
         </main>

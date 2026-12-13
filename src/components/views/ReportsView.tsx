@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { Download, FileText, Loader2, Printer, Sparkles } from 'lucide-react';
-import { isIssueUnresolved } from '../../engine/detector';
 import { serializeTableToCsv } from '../../engine/csvParser';
+import { isIssueUnresolved } from '../../engine/detector';
 import { buildPatchedRows, getCorrectionDisposition } from '../../engine/transformer';
-import type { DatasetWorkspace } from '../../types/datasentinel';
+import type { DatasetWorkspace, WorkspacePage } from '../../types/datasentinel';
 import { CATEGORY_LABELS, IssueResolutionText, SeverityText } from '../SeverityLabel';
 
 interface ReportsViewProps {
@@ -13,6 +13,7 @@ interface ReportsViewProps {
     keyRiskPattern: string;
     readinessAssessment: string;
   }) => void;
+  onNavigate?: (page: WorkspacePage) => void;
 }
 
 function triggerDownload(content: string, fileName: string, mimeType: string) {
@@ -27,13 +28,19 @@ function triggerDownload(content: string, fileName: string, mimeType: string) {
   URL.revokeObjectURL(url);
 }
 
-export function ReportsView({ workspace, onSaveExecutiveSummary }: ReportsViewProps) {
+export function ReportsView({
+  workspace,
+  onSaveExecutiveSummary,
+  onNavigate,
+}: ReportsViewProps) {
   const [generatingSummary, setGeneratingSummary] = useState(false);
   const [summaryError, setSummaryError] = useState('');
 
   const { scorecard, issues, corrections } = workspace;
   const approvedFixes = corrections.filter((c) => getCorrectionDisposition(c) === 'approved_fix');
-  const manuallyVerified = corrections.filter((c) => getCorrectionDisposition(c) === 'manually_verified');
+  const manuallyVerified = corrections.filter(
+    (c) => getCorrectionDisposition(c) === 'manually_verified'
+  );
   const rejected = corrections.filter((c) => getCorrectionDisposition(c) === 'rejected');
   const pending = corrections.filter((c) => getCorrectionDisposition(c) === 'pending');
   const unresolvedIssues = issues.filter((i) => isIssueUnresolved(i, scorecard, corrections));
@@ -46,10 +53,26 @@ export function ReportsView({ workspace, onSaveExecutiveSummary }: ReportsViewPr
   };
 
   const severityCounts = [
-    { label: 'Critical', count: issues.filter((i) => i.severity === 'critical').length, color: '#DC2626' },
-    { label: 'High', count: issues.filter((i) => i.severity === 'high').length, color: '#D97706' },
-    { label: 'Medium', count: issues.filter((i) => i.severity === 'medium').length, color: '#2563EB' },
-    { label: 'Low', count: issues.filter((i) => i.severity === 'low').length, color: '#64748B' },
+    {
+      label: 'Critical',
+      count: issues.filter((i) => i.severity === 'critical').length,
+      color: '#DC2626',
+    },
+    {
+      label: 'High',
+      count: issues.filter((i) => i.severity === 'high').length,
+      color: '#D97706',
+    },
+    {
+      label: 'Medium',
+      count: issues.filter((i) => i.severity === 'medium').length,
+      color: '#2563EB',
+    },
+    {
+      label: 'Low',
+      count: issues.filter((i) => i.severity === 'low').length,
+      color: '#64748B',
+    },
   ];
 
   const categoryMap = new Map<string, number>();
@@ -100,9 +123,30 @@ export function ReportsView({ workspace, onSaveExecutiveSummary }: ReportsViewPr
           },
         }),
       });
-      const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data.error || 'Failed to generate executive summary.');
+      const rawBody = await response.text();
+      const contentType = response.headers.get('content-type') || '';
+      let data: {
+        error?: string;
+        summary?: {
+          executiveSummary: string;
+          keyRiskPattern: string;
+          readinessAssessment: string;
+        };
+      } = {};
+      try {
+        data = JSON.parse(rawBody);
+      } catch {
+        const isHtml = contentType.includes('text/html') || rawBody.trimStart().startsWith('<');
+        throw new Error(
+          isHtml
+            ? `Summary API returned HTML instead of JSON (HTTP ${response.status}).`
+            : `Summary API returned an invalid response (HTTP ${response.status}).`
+        );
+      }
+      if (!response.ok || !data.summary?.executiveSummary) {
+        throw new Error(
+          data.error || `Failed to generate executive summary (HTTP ${response.status}).`
+        );
       }
       onSaveExecutiveSummary(data.summary);
     } catch (err) {
@@ -168,7 +212,9 @@ export function ReportsView({ workspace, onSaveExecutiveSummary }: ReportsViewPr
       '## Findings & Anomalies',
       ...issues.map((i) => {
         const res = scorecard.issueResolutions[i.id];
-        const stateTag = res ? ` · ${res.resolutionState} (${res.remainingAffectedRowCount}/${res.originalAffectedRowCount} remaining)` : '';
+        const stateTag = res
+          ? ` · ${res.resolutionState} (${res.remainingAffectedRowCount}/${res.originalAffectedRowCount} remaining)`
+          : '';
         return `- **${i.issueCode}** [${i.severity.toUpperCase()} · ${i.nature}${stateTag}] ${i.title} — ${i.evidenceSummary}`;
       }),
       '',
@@ -186,16 +232,21 @@ export function ReportsView({ workspace, onSaveExecutiveSummary }: ReportsViewPr
   const maxCat = Math.max(1, ...categoryCounts.map((c) => c[1]));
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {/* Export Toolbar */}
-      <section className="bg-white border border-slate-200 rounded-lg p-5 flex flex-wrap items-center justify-between gap-4 no-print">
+      <section className="ds-card p-5 flex flex-wrap items-center justify-between gap-4 no-print">
         <div>
           <h2 className="text-base font-semibold text-slate-900">
             Data Quality Audit Report & Exports
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            Download the cleaned CSV (applying {approvedFixes.length} concrete approved cell patch(es); verified export score{' '}
-            <strong className="text-emerald-700 font-mono-tabular">{scorecard.verifiedScore.toFixed(1)}</strong>) or export the full audit report.
+            Download the cleaned CSV (applying{' '}
+            <span className="font-mono-tabular">{approvedFixes.length}</span> concrete approved cell
+            patch(es); verified export score{' '}
+            <strong className="text-emerald-700 font-mono-tabular">
+              {scorecard.verifiedScore.toFixed(1)}
+            </strong>
+            ) or export the full audit report.
           </p>
         </div>
 
@@ -203,7 +254,7 @@ export function ReportsView({ workspace, onSaveExecutiveSummary }: ReportsViewPr
           <button
             type="button"
             onClick={handleExportCleanedCsv}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-blue-700 rounded-md hover:bg-blue-800 whitespace-nowrap cursor-pointer"
+            className="ds-btn-primary"
           >
             <Download className="w-3.5 h-3.5" />
             Export Cleaned CSV
@@ -211,7 +262,7 @@ export function ReportsView({ workspace, onSaveExecutiveSummary }: ReportsViewPr
           <button
             type="button"
             onClick={handleExportMarkdown}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 whitespace-nowrap cursor-pointer"
+            className="ds-btn-secondary"
           >
             <FileText className="w-3.5 h-3.5" />
             Markdown
@@ -219,7 +270,7 @@ export function ReportsView({ workspace, onSaveExecutiveSummary }: ReportsViewPr
           <button
             type="button"
             onClick={handleExportJsonReport}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 whitespace-nowrap cursor-pointer"
+            className="ds-btn-secondary"
           >
             <Download className="w-3.5 h-3.5" />
             JSON
@@ -227,7 +278,7 @@ export function ReportsView({ workspace, onSaveExecutiveSummary }: ReportsViewPr
           <button
             type="button"
             onClick={() => window.print()}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 whitespace-nowrap cursor-pointer"
+            className="ds-btn-secondary"
           >
             <Printer className="w-3.5 h-3.5" />
             Print
@@ -236,14 +287,18 @@ export function ReportsView({ workspace, onSaveExecutiveSummary }: ReportsViewPr
       </section>
 
       {/* Executive Summary & Readiness */}
-      <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-200">
+      <section className="ds-card overflow-hidden">
+        <div className="ds-card-header flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="text-sm font-semibold text-slate-900">
               Dataset Overview & Executive Readiness
             </h3>
             <div className="text-xs text-slate-500 mt-0.5 font-mono-tabular">
-              {workspace.name} · {workspace.primaryTable.rows.length} rows · {workspace.primaryTable.headers.length} columns · Current {scorecard.overallScore.toFixed(1)} ({scorecard.band}) · Projected {scorecard.projectedScore.toFixed(1)} · Verified Export {scorecard.verifiedScore.toFixed(1)}
+              {workspace.name} · {workspace.primaryTable.rows.length} rows ·{' '}
+              {workspace.primaryTable.headers.length} columns · Current{' '}
+              {scorecard.overallScore.toFixed(1)} ({scorecard.band}) · Projected{' '}
+              {scorecard.projectedScore.toFixed(1)} · Verified Export{' '}
+              {scorecard.verifiedScore.toFixed(1)}
               {scorecard.assessedWeightRatio < 1
                 ? ` · Assessed weights ${Math.round(scorecard.assessedWeightRatio * 100)}%`
                 : ''}
@@ -254,49 +309,72 @@ export function ReportsView({ workspace, onSaveExecutiveSummary }: ReportsViewPr
             type="button"
             disabled={generatingSummary}
             onClick={() => void handleGenerateSummary()}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-md hover:bg-blue-100 disabled:opacity-50 whitespace-nowrap cursor-pointer no-print"
+            className="ds-btn-soft no-print"
           >
-            {generatingSummary ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+            {generatingSummary ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Sparkles className="w-3.5 h-3.5" />
+            )}
             {workspace.executiveSummary ? 'Refresh AI Summary' : 'Generate AI Summary'}
           </button>
         </div>
 
-        {summaryError && (
-          <div className="p-3 bg-red-50 border border-red-200 rounded text-xs text-red-700">
-            {summaryError}
-          </div>
-        )}
+        <div className="p-5">
+          {summaryError && (
+            <div
+              role="alert"
+              className="mb-4 p-3 bg-red-50 border border-red-200 rounded-md text-xs text-red-700"
+            >
+              {summaryError}
+            </div>
+          )}
 
-        {workspace.executiveSummary ? (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
-            <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-md">
-              <div className="font-semibold text-slate-900 mb-1">Executive Summary</div>
-              <p className="text-slate-700 leading-relaxed">{workspace.executiveSummary.executiveSummary}</p>
+          {workspace.executiveSummary ? (
+            <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-slate-200 text-xs">
+              <div className="pb-4 md:pb-0 md:pr-5">
+                <div className="font-semibold text-slate-900 mb-1.5">Executive Summary</div>
+                <p className="text-slate-700 leading-relaxed">
+                  {workspace.executiveSummary.executiveSummary}
+                </p>
+              </div>
+              <div className="py-4 md:py-0 md:px-5">
+                <div className="font-semibold text-slate-900 mb-1.5">Systemic Risk Pattern</div>
+                <p className="text-slate-700 leading-relaxed">
+                  {workspace.executiveSummary.keyRiskPattern}
+                </p>
+              </div>
+              <div className="pt-4 md:pt-0 md:pl-5">
+                <div className="font-semibold text-slate-900 mb-1.5">Downstream Readiness</div>
+                <p className="text-slate-700 leading-relaxed">
+                  {workspace.executiveSummary.readinessAssessment}
+                </p>
+              </div>
             </div>
-            <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-md">
-              <div className="font-semibold text-slate-900 mb-1">Systemic Risk Pattern</div>
-              <p className="text-slate-700 leading-relaxed">{workspace.executiveSummary.keyRiskPattern}</p>
-            </div>
-            <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-md">
-              <div className="font-semibold text-slate-900 mb-1">Downstream Readiness</div>
-              <p className="text-slate-700 leading-relaxed">{workspace.executiveSummary.readinessAssessment}</p>
-            </div>
-          </div>
-        ) : (
-          <p className="text-xs text-slate-600 leading-relaxed">
-            Deterministic audit identified <strong>{issues.length}</strong> total findings ({anomalies.length} statistical anomalies), with{' '}
-            <strong>{approvedFixes.length}</strong> approved cell fixes, <strong>{manuallyVerified.length}</strong> manually verified checks,{' '}
-            <strong>{rejected.length}</strong> rejected proposals, and{' '}
-            <strong>{unresolvedIssues.length}</strong> unresolved or partially resolved issues remaining. Click <strong>Generate AI Summary</strong> for a Gemini-synthesized narrative briefing.
-          </p>
-        )}
+          ) : (
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Deterministic audit identified{' '}
+              <strong className="font-mono-tabular">{issues.length}</strong> total findings (
+              <span className="font-mono-tabular">{anomalies.length}</span> statistical anomalies),
+              with <strong className="font-mono-tabular">{approvedFixes.length}</strong> approved cell
+              fixes, <strong className="font-mono-tabular">{manuallyVerified.length}</strong> manually
+              verified checks, <strong className="font-mono-tabular">{rejected.length}</strong>{' '}
+              rejected proposals, and{' '}
+              <strong className="font-mono-tabular">{unresolvedIssues.length}</strong> unresolved or
+              partially resolved issues remaining. Select <strong>Generate AI Summary</strong> for a
+              synthesized narrative briefing.
+            </p>
+          )}
+        </div>
       </section>
 
       {/* Severity & Category Charts */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <section className="bg-white border border-slate-200 rounded-lg p-5">
-          <h3 className="text-sm font-semibold text-slate-900 mb-4">Issues by Severity</h3>
-          <div className="space-y-3">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <section className="ds-card overflow-hidden">
+          <div className="ds-card-header">
+            <h3 className="text-sm font-semibold text-slate-900">Issues by Severity</h3>
+          </div>
+          <div className="p-5 space-y-3.5">
             {severityCounts.map((item) => (
               <div key={item.label} className="text-xs">
                 <div className="flex items-center justify-between mb-1">
@@ -317,83 +395,117 @@ export function ReportsView({ workspace, onSaveExecutiveSummary }: ReportsViewPr
           </div>
         </section>
 
-        <section className="bg-white border border-slate-200 rounded-lg p-5">
-          <h3 className="text-sm font-semibold text-slate-900 mb-4">Issues by Detection Category</h3>
-          {categoryCounts.length === 0 ? (
-            <p className="text-xs text-slate-500">No issues detected across categories.</p>
-          ) : (
-            <div className="space-y-3">
-              {categoryCounts.map(([cat, count]) => (
-                <div key={cat} className="text-xs">
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="font-medium text-slate-700">{CATEGORY_LABELS[cat] || cat}</span>
-                    <span className="font-mono-tabular font-semibold text-slate-900">{count}</span>
+        <section className="ds-card overflow-hidden">
+          <div className="ds-card-header">
+            <h3 className="text-sm font-semibold text-slate-900">Issues by Detection Category</h3>
+          </div>
+          <div className="p-5">
+            {categoryCounts.length === 0 ? (
+              <p className="text-xs text-slate-500">No issues detected across categories.</p>
+            ) : (
+              <div className="space-y-3.5">
+                {categoryCounts.map(([cat, count]) => (
+                  <div key={cat} className="text-xs">
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="font-medium text-slate-700">
+                        {CATEGORY_LABELS[cat] || cat}
+                      </span>
+                      <span className="font-mono-tabular font-semibold text-slate-900">{count}</span>
+                    </div>
+                    <div className="h-2.5 bg-slate-100 rounded-sm overflow-hidden">
+                      <div
+                        className="h-full bg-blue-700"
+                        style={{ width: `${Math.max(4, (count / maxCat) * 100)}%` }}
+                      />
+                    </div>
                   </div>
-                  <div className="h-2.5 bg-slate-100 rounded-sm overflow-hidden">
-                    <div
-                      className="h-full bg-blue-700"
-                      style={{ width: `${Math.max(4, (count / maxCat) * 100)}%` }}
-                    />
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
+                ))}
+              </div>
+            )}
+          </div>
         </section>
       </div>
 
-      {/* AI Investigation Summaries & Human Review Ledger */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <section className="bg-white border border-slate-200 rounded-lg p-5">
-          <h3 className="text-sm font-semibold text-slate-900 mb-3">
-            AI Investigation Summaries ({Object.keys(workspace.investigations).length})
-          </h3>
-          {Object.keys(workspace.investigations).length === 0 ? (
-            <p className="text-xs text-slate-500">
-              No AI investigations executed yet. Run investigations on findings in the Issue Investigation tab.
-            </p>
-          ) : (
-            <div className="divide-y divide-slate-100">
-              {Object.values(workspace.investigations).map((inv) => {
-                const iss = issues.find((i) => i.id === inv.issueId);
-                return (
-                  <div key={inv.issueId} className="py-3 text-xs space-y-1">
-                    <div className="font-semibold text-slate-900">
-                      {iss?.issueCode}: {iss?.title}
+      {/* AI Investigation Summaries & Remaining Unresolved Problems */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <section className="ds-card overflow-hidden">
+          <div className="ds-card-header flex items-center justify-between gap-3">
+            <h3 className="text-sm font-semibold text-slate-900">
+              AI Investigation Summaries{' '}
+              <span className="font-mono-tabular text-slate-500">
+                ({Object.keys(workspace.investigations).length})
+              </span>
+            </h3>
+            {Object.keys(workspace.investigations).length === 0 && onNavigate && (
+              <button
+                type="button"
+                onClick={() => onNavigate('investigation')}
+                className="text-xs font-medium text-blue-700 hover:underline whitespace-nowrap shrink-0 cursor-pointer no-print"
+              >
+                Open Investigation
+              </button>
+            )}
+          </div>
+          <div className="p-5">
+            {Object.keys(workspace.investigations).length === 0 ? (
+              <p className="text-xs text-slate-500">
+                No AI investigations executed yet. Run investigations on findings in the Issue Investigation tab.
+              </p>
+            ) : (
+              <div className="divide-y divide-slate-100 -my-3">
+                {Object.values(workspace.investigations).map((inv) => {
+                  const iss = issues.find((i) => i.id === inv.issueId);
+                  return (
+                    <div key={inv.issueId} className="py-3 text-xs space-y-1">
+                      <div className="font-semibold text-slate-900">
+                        <span className="font-mono-tabular text-slate-600 mr-1.5">
+                          {iss?.issueCode}:
+                        </span>
+                        {iss?.title}
+                      </div>
+                      <p className="text-slate-700 leading-relaxed">{inv.whatHappened}</p>
                     </div>
-                    <p className="text-slate-700 leading-relaxed">{inv.whatHappened}</p>
-                  </div>
-                );
-              })}
-            </div>
-          )}
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </section>
 
-        <section className="bg-white border border-slate-200 rounded-lg p-5">
-          <h3 className="text-sm font-semibold text-slate-900 mb-3">
-            Remaining Unresolved Problems ({unresolvedIssues.length})
-          </h3>
-          {unresolvedIssues.length === 0 ? (
-            <p className="text-xs text-slate-500">All detected issues have been resolved or dismissed.</p>
-          ) : (
-            <div className="divide-y divide-slate-100 max-h-[420px] overflow-y-auto">
-              {unresolvedIssues.map((iss) => (
-                <div key={iss.id} className="py-2.5 flex items-center justify-between gap-3 text-xs">
-                  <div className="min-w-0">
-                    <div className="font-medium text-slate-900 truncate">
-                      <span className="font-mono-tabular text-slate-600 mr-1.5">{iss.issueCode}</span>
-                      {iss.title}
+        <section className="ds-card overflow-hidden">
+          <div className="ds-card-header">
+            <h3 className="text-sm font-semibold text-slate-900">
+              Remaining Unresolved Problems{' '}
+              <span className="font-mono-tabular text-slate-500">({unresolvedIssues.length})</span>
+            </h3>
+          </div>
+          <div className="p-5">
+            {unresolvedIssues.length === 0 ? (
+              <p className="text-xs text-slate-500">
+                All detected issues have been resolved or dismissed.
+              </p>
+            ) : (
+              <div className="divide-y divide-slate-100 max-h-[420px] overflow-y-auto -my-2.5">
+                {unresolvedIssues.map((iss) => (
+                  <div key={iss.id} className="py-2.5 flex items-center justify-between gap-3 text-xs">
+                    <div className="min-w-0">
+                      <div className="font-medium text-slate-900 truncate">
+                        <span className="font-mono-tabular text-slate-600 mr-1.5">
+                          {iss.issueCode}
+                        </span>
+                        {iss.title}
+                      </div>
+                      <div className="text-slate-500 truncate mt-0.5">{iss.evidenceSummary}</div>
                     </div>
-                    <div className="text-slate-500 truncate">{iss.evidenceSummary}</div>
+                    <div className="flex items-center gap-3 shrink-0">
+                      <IssueResolutionText metrics={scorecard.issueResolutions[iss.id]} />
+                      <SeverityText severity={iss.severity} />
+                    </div>
                   </div>
-                  <div className="flex items-center gap-2.5 shrink-0">
-                    <IssueResolutionText metrics={scorecard.issueResolutions[iss.id]} />
-                    <SeverityText severity={iss.severity} />
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
+                ))}
+              </div>
+            )}
+          </div>
         </section>
       </div>
     </div>
