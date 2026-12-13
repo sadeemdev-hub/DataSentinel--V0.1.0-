@@ -5,10 +5,15 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+const getServerDir = () =>
+  typeof __dirname !== 'undefined'
+    ? __dirname
+    : path.dirname(fileURLToPath(import.meta.url));
 
-const PORT = Number(process.env.PORT || 3000);
+const portArgIdx = process.argv.indexOf('--port');
+const cliPort = portArgIdx !== -1 ? Number(process.argv[portArgIdx + 1]) : NaN;
+const PORT =
+  Number.isFinite(cliPort) && cliPort > 0 ? cliPort : Number(process.env.PORT || 7860);
 const isProduction = process.env.NODE_ENV === 'production';
 
 function getGeminiClient(): GoogleGenAI | null {
@@ -447,8 +452,15 @@ const reportSummarySchema = {
   required: ['executiveSummary', 'keyRiskPattern', 'readinessAssessment'],
 };
 
-async function startServer() {
+export function createApiApp() {
   const app = express();
+  app.use((req: Request, _res: Response, next: NextFunction) => {
+    const fnPrefix = '/.netlify/functions/api';
+    if (req.url === fnPrefix || req.url.startsWith(`${fnPrefix}/`) || req.url.startsWith(`${fnPrefix}?`)) {
+      req.url = `/api${req.url.slice(fnPrefix.length)}`;
+    }
+    next();
+  });
   app.use('/api', (_req: Request, res: Response, next: NextFunction) => {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -617,15 +629,22 @@ async function startServer() {
     });
   });
 
+  return app;
+}
+
+export const app = createApiApp();
+
+async function startServer() {
   if (!isProduction) {
-    const { createServer: createViteServer } = await import('vite');
+    const vitePkg = 'vite';
+    const { createServer: createViteServer } = (await import(vitePkg)) as typeof import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
     });
     app.use(vite.middlewares);
   } else {
-    const distPath = path.resolve(__dirname, 'dist');
+    const distPath = path.resolve(getServerDir(), 'dist');
     app.use(express.static(distPath));
     app.get('/{*path}', (_req: Request, res: Response) => {
       res.sendFile(path.join(distPath, 'index.html'));
@@ -637,7 +656,16 @@ async function startServer() {
   });
 }
 
-startServer().catch((err) => {
-  console.error('Failed to start DataSentinel server:', err);
-  process.exit(1);
-});
+const isServerlessRuntime = Boolean(
+  process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.LAMBDA_TASK_ROOT
+);
+const entryScript = process.argv[1] ? path.basename(process.argv[1]) : '';
+const isDirectRun =
+  !isServerlessRuntime && (entryScript === 'server.ts' || entryScript === 'server.js');
+
+if (isDirectRun) {
+  startServer().catch((err) => {
+    console.error('Failed to start DataSentinel server:', err);
+    process.exit(1);
+  });
+}
