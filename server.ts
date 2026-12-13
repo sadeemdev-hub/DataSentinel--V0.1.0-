@@ -149,10 +149,8 @@ function normalizeReportSummaryPayload(raw: Record<string, unknown>): {
 function isRetryableGeminiError(error: unknown): boolean {
   const msg = error instanceof Error ? error.message : String(error || '');
   return (
-    msg.includes('429') ||
     msg.includes('503') ||
     msg.includes('500') ||
-    msg.includes('RESOURCE_EXHAUSTED') ||
     msg.includes('UNAVAILABLE') ||
     msg.includes('ECONNRESET') ||
     msg.includes('ETIMEDOUT') ||
@@ -160,7 +158,7 @@ function isRetryableGeminiError(error: unknown): boolean {
   );
 }
 
-async function callGeminiWithRetry<T>(fn: () => Promise<T>, maxRetries = 2): Promise<T> {
+async function callGeminiWithRetry<T>(fn: () => Promise<T>, maxRetries = 1): Promise<T> {
   let lastError: unknown;
   for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
     try {
@@ -170,7 +168,7 @@ async function callGeminiWithRetry<T>(fn: () => Promise<T>, maxRetries = 2): Pro
       if (attempt === maxRetries || !isRetryableGeminiError(error)) {
         throw error;
       }
-      const delayMs = 600 * Math.pow(2, attempt) + Math.floor(Math.random() * 200);
+      const delayMs = 250 * Math.pow(2, attempt) + Math.floor(Math.random() * 100);
       await new Promise((resolve) => setTimeout(resolve, delayMs));
     }
   }
@@ -511,10 +509,11 @@ export function createApiApp() {
     try {
       const investigation = await callGeminiWithRetry(async () => {
         const response = await ai.models.generateContent({
-          model: 'gemini-4-hydrogen',
-          contents: `Investigate the following deterministic data quality finding using ONLY the verified evidence packet below.\n\nEVIDENCE_PACKET:\n${JSON.stringify(boundedPacket, null, 2)}`,
+          model: 'gemini-3.5-flash-lite',
+          contents: `Investigate the following deterministic data quality finding using ONLY the verified evidence packet below.\n\nEVIDENCE_PACKET:\n${JSON.stringify(boundedPacket)}`,
           config: {
-            thinkingConfig: { thinkingLevel: ThinkingLevel.MEDIUM },
+            thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
+            maxOutputTokens: 1200,
             responseMimeType: 'application/json',
             responseSchema: investigationResponseSchema,
             systemInstruction:
@@ -525,7 +524,7 @@ export function createApiApp() {
               'For statistical_anomaly findings, treat them as unusual patterns requiring verification, not confirmed errors unless contradicted by evidence. ' +
               'When proposing suggestedCorrections, set confidence strictly to "high", "medium", or "manual_verification". ' +
               'If a correction cannot be deterministically inferred (e.g., an inactive customer charge or anomalous amount), set proposedValue to "[VERIFY WITH OWNER]" and confidence to "manual_verification". ' +
-              'Keep explanations concise, clear for both technical and non-technical stakeholders, and under 1200 characters per text field.',
+              'Be concise: keep each text field under 400 characters and each array to at most 4 short items.',
           },
         });
 
@@ -566,15 +565,16 @@ export function createApiApp() {
     try {
       const summary = await callGeminiWithRetry(async () => {
         const response = await ai.models.generateContent({
-          model: 'gemini-4-hydrogen',
-          contents: `Summarize the data quality audit results strictly from these deterministic metrics and findings:\n${JSON.stringify(body, null, 2)}`,
+          model: 'gemini-3.5-flash-lite',
+          contents: `Summarize the data quality audit results strictly from these deterministic metrics and findings:\n${JSON.stringify(body)}`,
           config: {
-            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+            thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
+            maxOutputTokens: 450,
             responseMimeType: 'application/json',
             responseSchema: reportSummarySchema,
             systemInstruction:
-              'You are DataSentinel writing an executive data-readiness briefing. ' +
-              'Cite only the supplied scores, counts, and findings. Never fabricate numbers or override quality scores.',
+              'You are DataSentinel writing a concise executive data-readiness briefing. ' +
+              'Cite only the supplied scores, counts, and findings. Never fabricate numbers or override quality scores. Keep each field to 1-2 crisp sentences.',
           },
         });
 
